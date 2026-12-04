@@ -2570,7 +2570,7 @@ fn run_server_goroutine(store: Store, host: Vec<u8>, port: u32, auth: AuthConfig
     // AofJob.wst).
     let aof = aof_state_new(&aof_cfg);
     if aof.enabled {
-        let rc: i32 = aof_replay(&aof_cfg, &store, sa_time_unix_ms());
+        let rc: i32 = aof_replay(&aof, &store, sa_time_unix_ms());
         if rc != 0 {
             return 69;
         };

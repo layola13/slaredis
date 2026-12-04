@@ -70,6 +70,15 @@ struct AofState {
     // passes; aof_rewrite flushes it before serializing so no
     // staged record can land after the rename.
     pending: Vec<Vec<u8>>,
+    // Persistent 4096 B startup-replay chunk (perf/slaredis-scratch).
+    // aof_replay used to declare a [u8; 4096] local per chunk; a
+    // stack array literal is re-filled over its FULL size on every
+    // declaration (~4 ns/B measured), paying the tax once per 4 KiB
+    // of file even though only the read prefix is ever consumed.
+    // As a field it is zero-filled once here; each read overwrites
+    // bytes [0, chunk) and the reader consumes exactly that prefix,
+    // so every chunk rewinds and reuses the same image.
+    replay_buf: [u8; 4096],
 }
 
 fn aof_state_new(cfg: &AofConfig) -> AofState {
@@ -84,6 +93,7 @@ fn aof_state_new(cfg: &AofConfig) -> AofState {
         unsynced: 0,
         broken: false,
         pending: Vec::new(),
+        replay_buf: [0u8; 4096],
     };
 }
 
@@ -565,20 +575,20 @@ fn aof_swap_in(st: &AofState, data: &Vec<u8>, now_ms: i64) -> bool {
 // A nonzero return makes the server exit 69 before it listens:
 // starting with a silently half-loaded dataset is not an option.
 
-fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
+fn aof_replay(st: &AofState, s: &Store, now_ms: i64) -> i32 {
     let arr: [u8; 256] = [0u8; 256];
     let i: u64 = 0;
-    while i < len(cfg.path) {
-        arr[i] = cfg.path[i];
+    while i < len(st.path) {
+        arr[i] = st.path[i];
         i = i + 1;
     }
     let ap: ptr = PTR_BYTE_ADD(&arr, 0);
-    let est: i32 = sa_std_fs_exists(ap, len(cfg.path));
+    let est: i32 = sa_std_fs_exists(ap, len(st.path));
     if est != SA_STD_OK {
         return 0;
     };
     let total: u64 = 0;
-    let lst: i32 = sa_std_fs_len(ap, len(cfg.path), &total);
+    let lst: i32 = sa_std_fs_len(ap, len(st.path), &total);
     if lst != SA_STD_OK {
         return 1;
     };
@@ -586,10 +596,13 @@ fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
         return 0;
     };
     let h: u64 = 0;
-    let ost: i32 = sa_std_fs_open_read(ap, len(cfg.path), &h);
+    let ost: i32 = sa_std_fs_open_read(ap, len(st.path), &h);
     if ost != SA_STD_OK {
         return 1;
     };
+    // Hoist the field pointer once, outside the chunk loop: one
+    // buffer for the whole replay, rewound to byte 0 each chunk.
+    let bp: ptr = PTR_BYTE_ADD(&st.replay_buf, 0);
     let data: Vec<u8> = Vec::new();
     let off: u64 = 0;
     while off < total {
@@ -597,8 +610,6 @@ fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
         if chunk > 4096 {
             chunk = 4096;
         };
-        let buf: [u8; 4096] = [0u8; 4096];
-        let bp: ptr = PTR_BYTE_ADD(&buf, 0);
         let rst: i32 = sa_std_fs_file_read_exact_at(h, bp, chunk, off);
         if rst != SA_STD_OK {
             let cc = sa_fs_file_close(h);
@@ -606,7 +617,7 @@ fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
         };
         let j: u64 = 0;
         while j < chunk {
-            data.push(buf[j]);
+            data.push(st.replay_buf[j]);
             j = j + 1;
         }
         off = off + chunk;

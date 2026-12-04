@@ -433,19 +433,36 @@ fn poll_wait_budget(now_ms: i64, last_sweep: i64, aof: &AofState) -> i32 {
 // Returns (status, listener ready bits); the bits are 0 when
 // the status is not SA_STD_OK.
 //
-// The staging arrays live in this helper on purpose, hoisted to
-// pointers once and reused across calls: passing several inline
+// The readiness staging arrays live in a PollState created once by
+// run_server, not in this helper: declaring [u64;128]+[u32;128]+
+// [u32;128] (2048 B) per poll round re-filled every byte on every
+// round (~4 ns/B measured). The owner is zero-filled once; each
+// chunk rewinds its slot index to 0 and overwrites hs/ins[0..n]
+// itself from the connection table (keeping every array at
+// POLL_CHUNK entries), while sa_std_net_poll_wait writes rds[0..n]
+// in full, so no slot is read that this chunk did not just write.
+// Field pointers are hoisted once below: passing several inline
 // PTR_BYTE_ADD(&field, 0) expressions for one struct in a single
 // call is a known consumed-register trap in this toolchain (the
-// F-perf-1 probe record), and per-chunk re-staging from the
-// connection table keeps every array at POLL_CHUNK entries.
-fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u32) {
-    let hs: [u64; 128] = [0u64; 128];
-    let ins: [u32; 128] = [0u32; 128];
-    let rds: [u32; 128] = [0u32; 128];
-    let hp: ptr = PTR_BYTE_ADD(&hs, 0);
-    let ip: ptr = PTR_BYTE_ADD(&ins, 0);
-    let rp: ptr = PTR_BYTE_ADD(&rds, 0);
+// F-perf-1 probe record).
+struct PollState {
+    hs: [u64; 128],
+    ins: [u32; 128],
+    rds: [u32; 128],
+}
+
+fn poll_state_new() -> PollState {
+    return PollState {
+        hs: [0u64; 128],
+        ins: [0u32; 128],
+        rds: [0u32; 128],
+    };
+}
+
+fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32, ps: &PollState) -> (i32, u32) {
+    let hp: ptr = PTR_BYTE_ADD(&ps.hs, 0);
+    let ip: ptr = PTR_BYTE_ADD(&ps.ins, 0);
+    let rp: ptr = PTR_BYTE_ADD(&ps.rds, 0);
     let ready_count: u64 = 0;
     let listener_bits: u32 = 0;
     let waited: bool = false;
@@ -459,8 +476,8 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
         let chunk_start_ci: u64 = next_ci;
         let chunk_has_listener: bool = false;
         if staged_listener != true {
-            hs[n] = listener;
-            ins[n] = SA_NET_POLL_READ;
+            ps.hs[n] = listener;
+            ps.ins[n] = SA_NET_POLL_READ;
             n = n + 1;
             chunk_has_listener = true;
             staged_listener = true;
@@ -470,7 +487,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
                 break;
             };
             if conns[next_ci].open {
-                hs[n] = conns[next_ci].stream;
+                ps.hs[n] = conns[next_ci].stream;
                 let it: u32 = 0;
                 if conns[next_ci].eof != true {
                     it = it + SA_NET_POLL_READ;
@@ -478,7 +495,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
                 if conns[next_ci].outoff < len(conns[next_ci].outbuf) {
                     it = it + SA_NET_POLL_WRITE;
                 };
-                ins[n] = it;
+                ps.ins[n] = it;
                 n = n + 1;
             };
             next_ci = next_ci + 1;
@@ -498,13 +515,13 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
         // thread, nothing mutated the table in between
         let slot: u64 = 0;
         if chunk_has_listener {
-            listener_bits = rds[slot];
+            listener_bits = ps.rds[slot];
             slot = slot + 1;
         };
         let ci: u64 = chunk_start_ci;
         while slot < n {
             if conns[ci].open {
-                conns[ci].ready = rds[slot];
+                conns[ci].ready = ps.rds[slot];
                 slot = slot + 1;
             };
             ci = ci + 1;
@@ -527,7 +544,7 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
     };
     let aof = aof_state_new(&aof_cfg);
     if aof.enabled {
-        let rc: i32 = aof_replay(&aof_cfg, s, sa_time_unix_ms());
+        let rc: i32 = aof_replay(&aof, s, sa_time_unix_ms());
         if rc != 0 {
             return 69;
         };
@@ -554,6 +571,9 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
         return 67;
     };
     let conns: Vec<Conn> = Vec::new();
+    // One readiness staging area for the whole server lifetime;
+    // every poll round rewinds and reuses it (see PollState).
+    let poll_state = poll_state_new();
     let last_sweep: i64 = sa_time_unix_ms();
     // Leftover batch work from the previous round (a drain or
     // flush stopped by its per-round cap): while it exists the
@@ -573,7 +593,7 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
             budget = 0;
         };
         work_left = false;
-        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget);
+        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget, &poll_state);
         let poll_ok: bool = pst == SA_STD_OK;
         let polled_len: u64 = len(conns);
         let progress: bool = false;
