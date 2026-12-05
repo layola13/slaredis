@@ -2121,6 +2121,12 @@ struct IoSt {
     lis_ready: u32,
     wake_ready: u32,
     any_dead: bool,
+    // Item 5 / phase-0: persistent poll staging, retained across
+    // rounds instead of a 2048-byte zeroed re-declaration per
+    // g_io_wait call. hs(u64*128)+ins(u32*128)+rds(u32*128).
+    hs: [u64; 128],
+    ins: [u32; 128],
+    rds: [u32; 128],
 }
 
 // Deep-copy the shared auth config for one connection (the
@@ -2286,12 +2292,11 @@ fn g_io_drain_out(st: *IoSt) {
 }
 
 fn g_io_wait(st: *IoSt) -> bool {
-    let hs: [u64; 128] = [0u64; 128];
-    let ins: [u32; 128] = [0u32; 128];
-    let rds: [u32; 128] = [0u32; 128];
-    let hp: ptr = PTR_BYTE_ADD(&hs, 0);
-    let ip: ptr = PTR_BYTE_ADD(&ins, 0);
-    let rp: ptr = PTR_BYTE_ADD(&rds, 0);
+    // persistent staging on IoSt (item 5); only the n used
+    // entries are written per round, never a full-size re-fill.
+    let hp: ptr = PTR_BYTE_ADD(&(*st).hs, 0);
+    let ip: ptr = PTR_BYTE_ADD(&(*st).ins, 0);
+    let rp: ptr = PTR_BYTE_ADD(&(*st).rds, 0);
     (*st).lis_ready = 0;
     (*st).wake_ready = 0;
     let ready_count: u64 = 0;
@@ -2310,15 +2315,15 @@ fn g_io_wait(st: *IoSt) -> bool {
                 break;
             };
             if slot == 0 {
-                hs[n] = (*st).listener;
-                ins[n] = SA_NET_POLL_READ;
+                (*st).hs[n] = (*st).listener;
+                (*st).ins[n] = SA_NET_POLL_READ;
             } else {
                 if slot == 1 {
-                    hs[n] = (*st).wake_rx;
-                    ins[n] = SA_NET_POLL_READ;
+                    (*st).hs[n] = (*st).wake_rx;
+                    (*st).ins[n] = SA_NET_POLL_READ;
                 } else {
                     let dc = (*st).slots[slot - 2];
-                    hs[n] = (*dc).fd;
+                    (*st).hs[n] = (*dc).fd;
                     let it: u32 = 0;
                     if (*dc).read_closed != true {
                         it = it + SA_NET_POLL_READ;
@@ -2326,7 +2331,7 @@ fn g_io_wait(st: *IoSt) -> bool {
                     if g_out_pending(dc) {
                         it = it + SA_NET_POLL_WRITE;
                     };
-                    ins[n] = it;
+                    (*st).ins[n] = it;
                 };
             };
             n = n + 1;
@@ -2346,12 +2351,12 @@ fn g_io_wait(st: *IoSt) -> bool {
         let slot2: u64 = chunk_start;
         while k < n {
             if slot2 == 0 {
-                (*st).lis_ready = rds[k];
+                (*st).lis_ready = (*st).rds[k];
             } else {
                 if slot2 == 1 {
-                    (*st).wake_ready = rds[k];
+                    (*st).wake_ready = (*st).rds[k];
                 } else {
-                    (*(*st).slots[slot2 - 2]).ready = rds[k];
+                    (*(*st).slots[slot2 - 2]).ready = (*st).rds[k];
                 };
             };
             k = k + 1;
@@ -2551,7 +2556,7 @@ fn g_io_run(job: *IoJob) -> i32 {
     let dummy_inbox: Chan<*IoMsg> = Chan::new(1);
     let dummy_recycle: Chan<*IoMsg> = Chan::new(1);
     let sentinel = Box::into_raw(Box::new(DriverConn { fd: 0, inbox: dummy_inbox, recycle: dummy_recycle, outq: Vec::new(), out_idx: 0, out_off: 0, stage: [0u8; 8192], rstage: [0u8; 65536], ready: 0, read_closed: true, eof_sent: true, close_after_flush: false, dead: true, job: (0 as ptr) as *ConnJob, goroutine_gone: false }));
-    let st = Box::into_raw(Box::new(IoSt { ctx: ctx, listener: (*job).listener, wake_rx: (*job).wake_rx, slots: [sentinel; 8192], n: 0, lis_ready: 0, wake_ready: 0, any_dead: false }));
+    let st = Box::into_raw(Box::new(IoSt { ctx: ctx, listener: (*job).listener, wake_rx: (*job).wake_rx, slots: [sentinel; 8192], n: 0, lis_ready: 0, wake_ready: 0, any_dead: false, hs: [0u64; 128], ins: [0u32; 128], rds: [0u32; 128] }));
     while (*ctx).core_dead != true {
         g_io_drain_out(st);
         if g_io_wait(st) {

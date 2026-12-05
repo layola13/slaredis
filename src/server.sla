@@ -387,6 +387,14 @@ fn conn_drained(conns: &Vec<Conn>, i: u64) -> bool {
 // and no connection is ever excluded from a round's wait.
 const POLL_CHUNK: u64 = 128;
 
+// Item 5 / phase-0: persistent poll staging retained across
+// rounds; never a per-round 2048-byte zeroed re-declaration.
+struct PollStage {
+    hs: [u64; 128],
+    ins: [u32; 128],
+    rds: [u32; 128],
+}
+
 // The wait budget for one round, in milliseconds: time until
 // the next periodic deadline -- the expiry sweep (~100 ms
 // cadence, same as the pre-poll loop) or, when the AOF everysec
@@ -439,13 +447,11 @@ fn poll_wait_budget(now_ms: i64, last_sweep: i64, aof: &AofState) -> i32 {
 // call is a known consumed-register trap in this toolchain (the
 // F-perf-1 probe record), and per-chunk re-staging from the
 // connection table keeps every array at POLL_CHUNK entries.
-fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u32) {
-    let hs: [u64; 128] = [0u64; 128];
-    let ins: [u32; 128] = [0u32; 128];
-    let rds: [u32; 128] = [0u32; 128];
-    let hp: ptr = PTR_BYTE_ADD(&hs, 0);
-    let ip: ptr = PTR_BYTE_ADD(&ins, 0);
-    let rp: ptr = PTR_BYTE_ADD(&rds, 0);
+fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32, stage: &PollStage) -> (i32, u32) {
+    // item5/phase-0: persistent staging, no 2048-byte re-fill per round
+    let hp: ptr = PTR_BYTE_ADD(&(*stage).hs, 0);
+    let ip: ptr = PTR_BYTE_ADD(&(*stage).ins, 0);
+    let rp: ptr = PTR_BYTE_ADD(&(*stage).rds, 0);
     let ready_count: u64 = 0;
     let listener_bits: u32 = 0;
     let waited: bool = false;
@@ -459,8 +465,8 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
         let chunk_start_ci: u64 = next_ci;
         let chunk_has_listener: bool = false;
         if staged_listener != true {
-            hs[n] = listener;
-            ins[n] = SA_NET_POLL_READ;
+            (*stage).hs[n] = listener;
+            (*stage).ins[n] = SA_NET_POLL_READ;
             n = n + 1;
             chunk_has_listener = true;
             staged_listener = true;
@@ -470,7 +476,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
                 break;
             };
             if conns[next_ci].open {
-                hs[n] = conns[next_ci].stream;
+                (*stage).hs[n] = conns[next_ci].stream;
                 let it: u32 = 0;
                 if conns[next_ci].eof != true {
                     it = it + SA_NET_POLL_READ;
@@ -478,7 +484,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
                 if conns[next_ci].outoff < len(conns[next_ci].outbuf) {
                     it = it + SA_NET_POLL_WRITE;
                 };
-                ins[n] = it;
+                (*stage).ins[n] = it;
                 n = n + 1;
             };
             next_ci = next_ci + 1;
@@ -498,13 +504,13 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
         // thread, nothing mutated the table in between
         let slot: u64 = 0;
         if chunk_has_listener {
-            listener_bits = rds[slot];
+            listener_bits = (*stage).rds[slot];
             slot = slot + 1;
         };
         let ci: u64 = chunk_start_ci;
         while slot < n {
             if conns[ci].open {
-                conns[ci].ready = rds[slot];
+                conns[ci].ready = (*stage).rds[slot];
                 slot = slot + 1;
             };
             ci = ci + 1;
@@ -522,6 +528,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32) -> (i32, u
 // listener exists; any failure there exits 69 rather than serving
 // a silently partial dataset.
 fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: AofConfig) -> i32 {
+    let pstage = PollStage { hs: [0u64; 128], ins: [0u32; 128], rds: [0u32; 128] };
     if len(host) > 63 {
         return 65;
     };
@@ -573,7 +580,7 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
             budget = 0;
         };
         work_left = false;
-        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget);
+        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget, &pstage);
         let poll_ok: bool = pst == SA_STD_OK;
         let polled_len: u64 = len(conns);
         let progress: bool = false;
