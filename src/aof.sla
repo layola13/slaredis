@@ -97,13 +97,11 @@ fn aof_is_rewrite_command(args: &Vec<Vec<u8>>) -> bool {
 // Open `path` for appending (create if missing): write | create |
 // append = flags 2 | 4 | 16.
 fn aof_open_append(path: &Vec<u8>) -> (bool, u64) {
-    let arr: [u8; 256] = [0u8; 256];
-    let i: u64 = 0;
-    while i < len(path) {
-        arr[i] = path[i];
-        i = i + 1;
-    }
-    let ap: ptr = PTR_BYTE_ADD(&arr, 0);
+    // No per-call staging array: the packed Vec<u8> data pointer is
+    // handed straight to the extern with its length (phase-0 removal
+    // of full-size re-filled staging; Vec<u8> slot image == packed
+    // bytes). The old form re-filled a [u8;256] on every call.
+    let ap: ptr = VEC_AS_PTR(path);
     let h: u64 = 0;
     let st: i32 = sa_std_fs_open_options(ap, len(path), 22, 438, 0, &h);
     if st != SA_STD_OK {
@@ -140,13 +138,7 @@ fn aof_write_all(file: u64, data: &Vec<u8>) -> bool {
 }
 
 fn aof_remove_file(path: &Vec<u8>) -> i32 {
-    let arr: [u8; 256] = [0u8; 256];
-    let i: u64 = 0;
-    while i < len(path) {
-        arr[i] = path[i];
-        i = i + 1;
-    }
-    let ap: ptr = PTR_BYTE_ADD(&arr, 0);
+    let ap: ptr = VEC_AS_PTR(path);
     return sa_std_fs_remove(ap, len(path));
 }
 
@@ -158,13 +150,7 @@ fn aof_open(st: &AofState) -> bool {
         return false;
     };
     st.file = h;
-    let arr: [u8; 256] = [0u8; 256];
-    let i: u64 = 0;
-    while i < len(st.path) {
-        arr[i] = st.path[i];
-        i = i + 1;
-    }
-    let ap: ptr = PTR_BYTE_ADD(&arr, 0);
+    let ap: ptr = VEC_AS_PTR(&st.path);
     let n: u64 = 0;
     let lst: i32 = sa_std_fs_len(ap, len(st.path), &n);
     if lst == SA_STD_OK {
@@ -502,13 +488,7 @@ fn aof_swap_in(st: &AofState, data: &Vec<u8>, now_ms: i64) -> bool {
     let tmp = bytes_clone(&st.path);
     let tmp2 = bytes_push_lit(tmp, STR_PTR(".rewrite.tmp"), STR_LEN(".rewrite.tmp"));
     // write + sync the temp file
-    let tarr: [u8; 256] = [0u8; 256];
-    let ti: u64 = 0;
-    while ti < len(tmp2) {
-        tarr[ti] = tmp2[ti];
-        ti = ti + 1;
-    }
-    let tp: ptr = PTR_BYTE_ADD(&tarr, 0);
+    let tp: ptr = VEC_AS_PTR(&tmp2);
     let h: u64 = 0;
     let ost: i32 = sa_std_fs_open_write(tp, len(tmp2), 1, &h);
     if ost != SA_STD_OK {
@@ -527,13 +507,7 @@ fn aof_swap_in(st: &AofState, data: &Vec<u8>, now_ms: i64) -> bool {
     };
     // swap: close the live handle, rename over it, reopen
     let cc3 = sa_fs_file_close(st.file);
-    let parr: [u8; 256] = [0u8; 256];
-    let pi: u64 = 0;
-    while pi < len(st.path) {
-        parr[pi] = st.path[pi];
-        pi = pi + 1;
-    }
-    let pp: ptr = PTR_BYTE_ADD(&parr, 0);
+    let pp: ptr = VEC_AS_PTR(&st.path);
     let rst: i32 = sa_fs_rename(tp, len(tmp2), pp, len(st.path));
     if rst != SA_STD_OK {
         // restore appends on the pre-rewrite file
@@ -566,13 +540,7 @@ fn aof_swap_in(st: &AofState, data: &Vec<u8>, now_ms: i64) -> bool {
 // starting with a silently half-loaded dataset is not an option.
 
 fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
-    let arr: [u8; 256] = [0u8; 256];
-    let i: u64 = 0;
-    while i < len(cfg.path) {
-        arr[i] = cfg.path[i];
-        i = i + 1;
-    }
-    let ap: ptr = PTR_BYTE_ADD(&arr, 0);
+    let ap: ptr = VEC_AS_PTR(&cfg.path);
     let est: i32 = sa_std_fs_exists(ap, len(cfg.path));
     if est != SA_STD_OK {
         return 0;
@@ -604,11 +572,8 @@ fn aof_replay(cfg: &AofConfig, s: &Store, now_ms: i64) -> i32 {
             let cc = sa_fs_file_close(h);
             return 1;
         };
-        let j: u64 = 0;
-        while j < chunk {
-            data.push(buf[j]);
-            j = j + 1;
-        }
+        // block-copy append (phase-0: byte-loop push -> packed memcpy)
+        data = sa_vec_u8_extend_packed(data, bp, chunk);
         off = off + chunk;
     }
     let cc2 = sa_fs_file_close(h);
