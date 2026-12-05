@@ -1192,10 +1192,17 @@ fn g_try_inline(job: *ConnJob, args: &Vec<Vec<u8>>) -> bool {
     if aof_is_rewrite_command(args) {
         return false;
     };
-    if journal_is_write(args) {
-        return g_try_inline_write(job, args);
-    };
     let ctx = (*job).ctx;
+    // Item 4: the 17-way journal-write name comparison only has
+    // an effect when AOF is enabled; with AOF off, writes take
+    // the same read-shaped inline path as reads. Skip it entirely
+    // (g_try_inline_write's aof-disabled arm is byte-identical
+    // read-shaped execution, so behaviour is unchanged).
+    if (*ctx).aof_enabled {
+        if journal_is_write(args) {
+            return g_try_inline_write(job, args);
+        };
+    };
     let now_ms: i64 = sa_time_unix_ms();
     if g_try_lock_store(ctx) {
         let seg = exec_command(&(*ctx).store, args, now_ms, Vec::new());
