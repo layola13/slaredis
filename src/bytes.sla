@@ -84,12 +84,12 @@ fn bytes_eq_lit_ci(a: &Vec<u8>, lit: ptr, lit_len: u64) -> bool {
 // the SAB/SA referee with PhiStateConflict (probe_shapes S1,
 // 2026-10-28); the by-value form is the proven shape (S4).
 fn bytes_push_lit(out: Vec<u8>, lit: ptr, lit_len: u64) -> Vec<u8> {
-    let i: u64 = 0;
-    while i < lit_len {
-        out.push(PTR_BYTE_AT(lit, i));
-        i = i + 1;
-    }
-    return out;
+    // block-copy append (phase-0: byte-loop push -> packed memcpy
+    // face); literal bytes are contiguous at `lit`.
+    if lit_len == 0 {
+        return out;
+    };
+    return sa_vec_u8_extend_packed(out, lit, lit_len);
 }
 
 // Append src[from..to] to out. Value-threaded, see bytes_push_lit.
