@@ -2514,15 +2514,13 @@ fn g_io_write(st: *IoSt, dc: *DriverConn) {
             if take > room {
                 take = room;
             };
-            // Index gather of the segment suffix starting at
-            // loff into the staging buffer at the fill offset
-            // (element access carries the word-slot stride;
-            // no raw segment pointer ever reaches an extern).
-            let j: u64 = 0;
-            while j < take {
-                (*dc).stage[filled + j] = seg[loff + j];
-                j = j + 1;
-            }
+            // Block-copy gather (phase-0: byte-loop -> memcpy).
+            // Vec<u8> slot image is packed; segment suffix at
+            // loff is contiguous; destination offset `filled`.
+            let sbuf: ptr = VEC_AS_PTR(seg);
+            let sptr: ptr = PTR_BYTE_ADD(sbuf, loff);
+            let dptr: ptr = PTR_BYTE_ADD(&((*dc).stage), filled);
+            PTR_MEMCPY_BLOCK(dptr, sptr, take);
             filled = filled + take;
             loff = loff + take;
         };
