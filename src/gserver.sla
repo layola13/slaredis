@@ -628,10 +628,9 @@ fn g_pool_give(ctx: *SrvCtx, op: *AofOp) {
     // duplicate pool entry -- skip the push; the op is already
     // available for taking. (With fix A this should not
     // happen; the flag makes the pool robust anyway.)
-    let lv: [bool; 256] = (*ctx).op_live;
-    if lv[(*op).idx] {
-        lv[(*op).idx] = false;
-        (*ctx).op_live = lv;
+    // Item 3: flip the live flag in place; no 256-byte copy.
+    if (*ctx).op_live[(*op).idx] {
+        (*ctx).op_live[(*op).idx] = false;
         (*ctx).op_pool.push(op);
     };
     g_pool_unlock(ctx);
@@ -663,9 +662,8 @@ fn g_pool_claim(ctx: *SrvCtx, op: *AofOp) {
         i = i + 1;
     }
     (*ctx).op_pool = nf;
-    let lv: [bool; 256] = (*ctx).op_live;
-    lv[(*op).idx] = true;
-    (*ctx).op_live = lv;
+    // Item 3: flip the live flag in place; no 256-byte copy.
+    (*ctx).op_live[(*op).idx] = true;
     g_pool_unlock(ctx);
 }
 
@@ -689,9 +687,8 @@ fn g_pool_take(ctx: *SrvCtx) -> *AofOp {
     // Fix D: mark live (the op leaves the pool); fix B: stamp
     // this use's generation. Both move under op_mu with the
     // removal, so the flag and pool membership stay in step.
-    let lv: [bool; 256] = (*ctx).op_live;
-    lv[(*op).idx] = true;
-    (*ctx).op_live = lv;
+    // Item 3: mark the flag in place; no 256-byte array copy.
+    (*ctx).op_live[(*op).idx] = true;
     (*ctx).op_gen = (*ctx).op_gen + 1;
     (*op).gen = (*ctx).op_gen;
     // Fix B': drain a stale done token, if any, left in this
@@ -710,14 +707,9 @@ fn g_pool_take(ctx: *SrvCtx) -> *AofOp {
         default {
         }
     }
-    // Vec has no pop in this stack: rebuild without the tail.
-    let nf: Vec<*AofOp> = Vec::new();
-    let i: u64 = 0;
-    while i + 1 < n {
-        nf.push((*ctx).op_pool[i]);
-        i = i + 1;
-    }
-    (*ctx).op_pool = nf;
+    // Item 3: pop the tail in place instead of rebuilding the
+    // pool Vec under the lock (no large item-set rebuild).
+    let popped = (*ctx).op_pool.pop();
     g_pool_unlock(ctx);
     return op;
 }
@@ -922,9 +914,8 @@ fn g_op_take(st: *ExecSt) -> *AofOp {
     // Fix D: mark live (the op leaves the pool); fix B: stamp
     // this use's generation. Both move under op_mu with the
     // removal, so the flag and pool membership stay in step.
-    let lv: [bool; 256] = (*ctx).op_live;
-    lv[(*op).idx] = true;
-    (*ctx).op_live = lv;
+    // Item 3: mark the flag in place; no 256-byte array copy.
+    (*ctx).op_live[(*op).idx] = true;
     (*ctx).op_gen = (*ctx).op_gen + 1;
     (*op).gen = (*ctx).op_gen;
     // Fix B': drain a stale done token, if any, left in this
@@ -943,14 +934,9 @@ fn g_op_take(st: *ExecSt) -> *AofOp {
         default {
         }
     }
-    // Vec has no pop in this stack: rebuild without the tail.
-    let nf: Vec<*AofOp> = Vec::new();
-    let i: u64 = 0;
-    while i + 1 < n {
-        nf.push((*ctx).op_pool[i]);
-        i = i + 1;
-    }
-    (*ctx).op_pool = nf;
+    // Item 3: pop the tail in place instead of rebuilding the
+    // pool Vec under the lock (no large item-set rebuild).
+    let popped = (*ctx).op_pool.pop();
     g_pool_unlock(ctx);
     return op;
 }
