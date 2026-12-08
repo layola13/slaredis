@@ -1,0 +1,416 @@
+// view.sla -- offset-view execution (Hark D2 prototype, poll model only).
+//
+// Application-level simulation of borrowed slices: a multibulk
+// command is parsed into (offset, length) references into the
+// connection's input buffer instead of one owned Vec<u8> per
+// argument. Dispatch, store lookup and key comparison run on those
+// references; bytes are copied only when a write stores into the
+// keyspace (SET value, key on insert) -- and, for AOF, when the
+// command's raw span is staged as its journal record (D1).
+//
+// Validity of a reference: [off, off+len) indexes the connection's
+// inbuf. The refs are produced and consumed inside ONE iteration of
+// conn_exec_all's loop; inbuf is neither appended to (conn_read runs
+// outside the exec pass) nor compacted (compaction runs after the
+// loop) in between, so every reference stays in bounds and names the
+// same bytes for its whole life. Offsets, not addresses, are kept, so
+// even a reallocation of inbuf could not invalidate them.
+//
+// Only a hot subset executes on views (GET, SET with exactly three
+// arguments, INCR, DECR). Everything else is materialized into the
+// classic Vec<Vec<u8>> args and runs the unchanged path, so its
+// behaviour is the old behaviour by construction.
+@import "sa_std/vec.sa"
+@import "sa_std/ptr.sa"
+@import "sa_std/core/slice.sa"
+@import "sa_std/vec_packed.sla"
+@import "bytes.sla"
+@import "store.sla"
+@import "resp.sla"
+@import "commands.sla"
+@import "journal.sla"
+
+// Extra parse state used only by the server loop: the command was
+// fully executed on the view path; consumed is set.
+const PARSE_VIEW_DONE: i32 = 4;
+
+// Hot command ids (0 = not a view command).
+const VCMD_NONE: u64 = 0;
+const VCMD_GET: u64 = 1;
+const VCMD_SET: u64 = 2;
+const VCMD_INCR: u64 = 3;
+const VCMD_DECR: u64 = 4;
+
+struct ViewParse {
+    state: i32,
+    // two u64 per argument: offset, length (into the parsed buffer)
+    refs: Vec<u64>,
+    consumed: u64,
+    // true when the span is in canonical multibulk form: every
+    // header line ends in CRLF and no element is a null bulk ($-1).
+    // Exactly then does journal_push_range(args) reproduce the
+    // span byte for byte (D1 section 2).
+    canon: bool,
+}
+
+fn view_result(state: i32, consumed: u64) -> ViewParse {
+    return ViewParse { state: state, refs: Vec::new(), consumed: consumed, canon: false };
+}
+
+// Multibulk-only twin of resp_parse: identical state machine,
+// identical error / incomplete / skip decisions, but arguments are
+// recorded as references. Caller guarantees buf[start] == '*'.
+fn view_parse(buf: &Vec<u8>, start: u64) -> ViewParse {
+    if start >= len(buf) {
+        return view_result(PARSE_INCOMPLETE, 0);
+    };
+    let (found, cend, next) = find_line(buf, start + 1);
+    if found != true {
+        return view_result(PARSE_INCOMPLETE, 0);
+    };
+    let canon: bool = true;
+    if next - cend != 2 {
+        canon = false;
+    };
+    let (ok, n) = parse_i64_range(buf, start + 1, cend);
+    if ok != true {
+        return view_result(PARSE_ERROR, 0);
+    };
+    if n <= 0 {
+        return view_result(PARSE_SKIP, next - start);
+    };
+    if n > 1024 {
+        return view_result(PARSE_ERROR, 0);
+    };
+    let refs: Vec<u64> = Vec::new();
+    let pos: u64 = next;
+    let k: i64 = 0;
+    while k < n {
+        if pos >= len(buf) {
+            return view_result(PARSE_INCOMPLETE, 0);
+        };
+        if buf[pos] != 36 {
+            return view_result(PARSE_ERROR, 0);
+        };
+        let (f2, c2, n2) = find_line(buf, pos + 1);
+        if f2 != true {
+            return view_result(PARSE_INCOMPLETE, 0);
+        };
+        if n2 - c2 != 2 {
+            canon = false;
+        };
+        let (ok2, blen) = parse_i64_range(buf, pos + 1, c2);
+        if ok2 != true {
+            return view_result(PARSE_ERROR, 0);
+        };
+        if blen < -1 {
+            return view_result(PARSE_ERROR, 0);
+        };
+        if blen == -1 {
+            refs.push(n2);
+            refs.push(0);
+            canon = false;
+            pos = n2;
+        } else {
+            let blen_u: u64 = blen as u64;
+            if blen_u > RESP_MAX_BULK {
+                return view_result(PARSE_ERROR, 0);
+            };
+            if len(buf) - n2 < blen_u + 2 {
+                return view_result(PARSE_INCOMPLETE, 0);
+            };
+            if buf[n2 + blen_u] != 13 {
+                return view_result(PARSE_ERROR, 0);
+            };
+            if buf[n2 + blen_u + 1] != 10 {
+                return view_result(PARSE_ERROR, 0);
+            };
+            refs.push(n2);
+            refs.push(blen_u);
+            pos = n2 + blen_u + 2;
+        };
+        k = k + 1;
+    }
+    return ViewParse { state: PARSE_OK, refs: refs, consumed: pos - start, canon: canon };
+}
+
+fn view_nargs(refs: &Vec<u64>) -> u64 {
+    return len(refs) / 2;
+}
+
+fn view_off(refs: &Vec<u64>, k: u64) -> u64 {
+    return refs[2 * k];
+}
+
+fn view_len(refs: &Vec<u64>, k: u64) -> u64 {
+    return refs[2 * k + 1];
+}
+
+// Case-insensitive compare of buf[off..off+n] with an ASCII literal.
+fn view_eq_lit_ci(buf: &Vec<u8>, off: u64, n: u64, lit: ptr, lit_len: u64) -> bool {
+    if n != lit_len {
+        return false;
+    };
+    let i: u64 = 0;
+    while i < lit_len {
+        let x: u8 = buf[off + i];
+        let y: u8 = PTR_BYTE_AT(lit, i);
+        if x >= 97 && x <= 122 {
+            x = x - 32;
+        };
+        if y >= 97 && y <= 122 {
+            y = y - 32;
+        };
+        if x != y {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+// bytes_eq(a, buf[off..off+n]) without materializing the right side.
+fn view_eq_vec(a: &Vec<u8>, buf: &Vec<u8>, off: u64, n: u64) -> bool {
+    if len(a) != n {
+        return false;
+    };
+    let i: u64 = 0;
+    while i < n {
+        if a[i] != buf[off + i] {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+// bytes_hash over a view: same FNV-1a, same result for equal bytes.
+fn view_hash(buf: &Vec<u8>, off: u64, n: u64) -> u64 {
+    let h: u64 = 14695981039346656037u64;
+    let i: u64 = 0;
+    while i < n {
+        h = (h ^ (buf[off + i] as u64)) * 1099511628211;
+        i = i + 1;
+    }
+    return h;
+}
+
+// The one copy: view -> owned bytes (bulk memcpy face).
+fn view_copy(buf: &Vec<u8>, off: u64, n: u64) -> Vec<u8> {
+    let v: Vec<u8> = Vec::new();
+    if n == 0 {
+        return v;
+    };
+    return sa_vec_u8_extend_from_vec(v, buf, off, n);
+}
+
+// Classic owned args from refs: exactly what resp_parse would have
+// produced for the same span (null bulk -> empty, by ref len 0).
+fn view_materialize(buf: &Vec<u8>, refs: &Vec<u64>) -> Vec<Vec<u8>> {
+    let args: Vec<Vec<u8>> = Vec::new();
+    let k: u64 = 0;
+    let n: u64 = view_nargs(refs);
+    while k < n {
+        args.push(view_copy(buf, view_off(refs, k), view_len(refs, k)));
+        k = k + 1;
+    }
+    return args;
+}
+
+// Classify the command for the view path. Arity is part of the
+// decision only for SET (options -> classic path, so the expiry
+// family never reaches the raw-bytes journal); wrong-arity GET /
+// INCR / DECR still classify and reply the arity error themselves.
+fn view_classify(buf: &Vec<u8>, refs: &Vec<u64>) -> u64 {
+    let n: u64 = view_nargs(refs);
+    if n == 0 {
+        return VCMD_NONE;
+    };
+    let o: u64 = view_off(refs, 0);
+    let l: u64 = view_len(refs, 0);
+    if view_eq_lit_ci(buf, o, l, STR_PTR("GET"), STR_LEN("GET")) {
+        return VCMD_GET;
+    };
+    if view_eq_lit_ci(buf, o, l, STR_PTR("SET"), STR_LEN("SET")) {
+        if n == 3 {
+            return VCMD_SET;
+        };
+        return VCMD_NONE;
+    };
+    if view_eq_lit_ci(buf, o, l, STR_PTR("INCR"), STR_LEN("INCR")) {
+        return VCMD_INCR;
+    };
+    if view_eq_lit_ci(buf, o, l, STR_PTR("DECR"), STR_LEN("DECR")) {
+        return VCMD_DECR;
+    };
+    return VCMD_NONE;
+}
+
+// ---- store access on views (twins of idx_probe / store_find_slot) ----
+
+fn idx_probe_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u64) -> (i64, u64) {
+    let ix_cap: u64 = len(s.index);
+    if ix_cap == 0 {
+        return (-1, 0);
+    };
+    let ix_mask: u64 = ix_cap - 1;
+    let ix_pos: u64 = idx_mix(key_hash) & ix_mask;
+    let ix_tomb: i64 = -1;
+    let ix_n: u64 = 0;
+    while ix_n < ix_cap {
+        let ix_cell: i64 = s.index[ix_pos];
+        if ix_cell == 0 {
+            if ix_tomb >= 0 {
+                return (-1, ix_tomb as u64);
+            };
+            return (-1, ix_pos);
+        };
+        if ix_cell == IDX_TOMB {
+            if ix_tomb < 0 {
+                ix_tomb = ix_pos as i64;
+            };
+        } else {
+            let ix_ei: u64 = (ix_cell - 1) as u64;
+            if s.entries[ix_ei].kind != KIND_DEAD {
+                if s.entries[ix_ei].key_hash == key_hash {
+                    if view_eq_vec(&s.entries[ix_ei].key, buf, off, n) {
+                        return (ix_ei as i64, ix_pos);
+                    };
+                };
+            };
+        };
+        ix_pos = (ix_pos + 1) & ix_mask;
+        ix_n = ix_n + 1;
+    }
+    if ix_tomb >= 0 {
+        return (-1, ix_tomb as u64);
+    };
+    return (-1, 0);
+}
+
+fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u64, now_ms: i64) -> (i64, i64) {
+    let (fs_idx, _fs_cell) = idx_probe_view(s, buf, off, n, key_hash);
+    if fs_idx < 0 {
+        return (-1, fh_peek(s));
+    };
+    let fs_u: u64 = fs_idx as u64;
+    if entry_expired(s, fs_u, now_ms) {
+        entry_tombstone(s, fs_u);
+        return (-1, fh_peek(s));
+    };
+    let fs_d: i64 = fh_peek(s);
+    if fs_d >= fs_idx {
+        return (fs_idx, -1);
+    };
+    return (fs_idx, fs_d);
+}
+
+// ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
+
+fn vcmd_get(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    if view_nargs(refs) != 2 {
+        return err_arity(out, STR_PTR("get"), STR_LEN("get"));
+    };
+    let ko: u64 = view_off(refs, 1);
+    let kl: u64 = view_len(refs, 1);
+    let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl), now_ms);
+    if idx < 0 {
+        return resp_nil(out);
+    };
+    if s.entries[idx as u64].kind != KIND_STRING {
+        return err_wrongtype(out);
+    };
+    return resp_bulk(out, &s.entries[idx as u64].sval);
+}
+
+// SET key value (exactly three arguments; classify guarantees it).
+fn vcmd_set(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let ko: u64 = view_off(refs, 1);
+    let kl: u64 = view_len(refs, 1);
+    let hash: u64 = view_hash(buf, ko, kl);
+    let (idx, dead) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
+    let val: Vec<u8> = view_copy(buf, view_off(refs, 2), view_len(refs, 2));
+    let slot: u64 = 0;
+    if idx >= 0 {
+        slot = idx as u64;
+        entry_reset(s, slot, KIND_STRING);
+    } else {
+        let key: Vec<u8> = view_copy(buf, ko, kl);
+        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead) as u64;
+    };
+    s.entries[slot].sval = val;
+    s.entries[slot].expire_ms = 0;
+    return resp_simple(out, STR_PTR("OK"), STR_LEN("OK"));
+}
+
+fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let ko: u64 = view_off(refs, 1);
+    let kl: u64 = view_len(refs, 1);
+    let hash: u64 = view_hash(buf, ko, kl);
+    let (idx0, dead0) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
+    if idx0 >= 0 {
+        if s.entries[idx0 as u64].kind != KIND_STRING {
+            return err_wrongtype(out);
+        };
+    };
+    let cur: i64 = 0;
+    if idx0 >= 0 {
+        let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
+        if ok != true {
+            return err_not_int(out);
+        };
+        cur = v;
+    };
+    if delta > 0 {
+        if cur == 9223372036854775807 {
+            return err_overflow(out);
+        };
+    } else {
+        if cur == 0 - 9223372036854775807 - 1 {
+            return err_overflow(out);
+        };
+    };
+    let nv: i64 = cur + delta;
+    let slot: u64 = 0;
+    if idx0 >= 0 {
+        slot = idx0 as u64;
+    } else {
+        let key: Vec<u8> = view_copy(buf, ko, kl);
+        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
+    };
+    let text: Vec<u8> = Vec::new();
+    let text2 = append_i64(text, nv);
+    s.entries[slot].sval = text2;
+    return resp_int(out, nv);
+}
+
+fn view_exec(s: &Store, cmd: u64, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    if cmd == VCMD_GET {
+        return vcmd_get(s, buf, refs, now_ms, out);
+    };
+    if cmd == VCMD_SET {
+        return vcmd_set(s, buf, refs, now_ms, out);
+    };
+    if view_nargs(refs) != 2 {
+        if cmd == VCMD_INCR {
+            return err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
+        };
+        return err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
+    };
+    if cmd == VCMD_INCR {
+        return vcmd_incr_by(s, buf, refs, 1, now_ms, out);
+    };
+    return vcmd_incr_by(s, buf, refs, 0 - 1, now_ms, out);
+}
+
+// D1 raw-bytes journal record for a view-path write: the command's
+// own input span when it is canonical (byte-identical to what
+// journal_record would build -- SET with 3 args, INCR and DECR are
+// all in the verbatim family), else the classic re-serialization.
+fn view_journal_record(buf: &Vec<u8>, start: u64, vp: &ViewParse, now_ms: i64) -> Vec<u8> {
+    if vp.canon {
+        return view_copy(buf, start, vp.consumed);
+    };
+    let args = view_materialize(buf, &vp.refs);
+    return journal_record(&args, now_ms);
+}
