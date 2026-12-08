@@ -1,0 +1,24 @@
+@import "sa_std/vec.sa"
+struct C { b: Vec<u8>, n: u64, }
+struct S { es: Vec<C>, }
+fn f1(cs: &Vec<C>, i: u64) {
+    let ob = cs[i].b;
+    ob.push(1);
+    cs[i].b = ob;
+}
+fn f2(s: &S, e: u64) {
+    let old = s.es[e].b;
+    let fresh: Vec<u8> = Vec::new();
+    let src = old;
+    fresh.push(len(src) as u8);
+    s.es[e].b = fresh;
+}
+fn main() -> i32 {
+    let cs: Vec<C> = Vec::new();
+    cs.push(C { b: Vec::new(), n: 0 });
+    f1(&cs, 0);
+    let s = S { es: Vec::new() };
+    s.es.push(C { b: Vec::new(), n: 0 });
+    f2(&s, 0);
+    return len(cs[0].b) as i32;
+}

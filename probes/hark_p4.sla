@@ -1,0 +1,31 @@
+@import "sa_std/vec.sa"
+struct C { b: Vec<u8>, n: u64, }
+fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
+    out.push(b);
+    return out;
+}
+// direct field-to-field value threading
+fn fld(cs: &Vec<C>, i: u64) {
+    cs[i].b = w1(cs[i].b, 1);
+}
+// hoisted local threaded through a loop, stored back once
+fn hoist(cs: &Vec<C>, i: u64, k: u64) {
+    let pob = cs[i].b;
+    let j: u64 = 0;
+    while j < k {
+        if j == 3 {
+            pob = w1(pob, 51);
+        } else {
+            pob = w1(pob, 48);
+        };
+        j = j + 1;
+    }
+    cs[i].b = pob;
+}
+fn main() -> i32 {
+    let cs: Vec<C> = Vec::new();
+    cs.push(C { b: Vec::new(), n: 0 });
+    fld(&cs, 0);
+    hoist(&cs, 0, 5);
+    return len(cs[0].b) as i32;
+}

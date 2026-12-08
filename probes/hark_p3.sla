@@ -1,0 +1,33 @@
+@import "sa_std/vec.sa"
+fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
+    out.push(b);
+    return out;
+}
+// reassign the same binding inside branches, single tail return
+fn reas(out: Vec<u8>, k: u64) -> Vec<u8> {
+    if k == 0 {
+        out = w1(out, 48);
+    } else {
+        if k == 1 {
+            out = w1(out, 49);
+        } else {
+            out = w1(out, 50);
+        };
+    };
+    return out;
+}
+// in-place push inside branches
+fn pushy(out: Vec<u8>, k: u64) -> Vec<u8> {
+    if k == 0 {
+        out.push(48);
+    } else {
+        out.push(49);
+    };
+    return out;
+}
+fn main() -> i32 {
+    let o: Vec<u8> = Vec::new();
+    o = reas(o, 0);
+    o = pushy(o, 1);
+    return len(o) as i32;
+}

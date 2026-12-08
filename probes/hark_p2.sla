@@ -1,0 +1,45 @@
+@import "sa_std/vec.sa"
+fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
+    out.push(b);
+    return out;
+}
+// early-return shape (as in cmd_get)
+fn early(out: Vec<u8>, k: u64) -> Vec<u8> {
+    if k == 0 {
+        return w1(out, 48);
+    };
+    if k == 1 {
+        return w1(out, 49);
+    };
+    return w1(out, 50);
+}
+// if/else-tail shape
+fn tail(out: Vec<u8>, k: u64) -> Vec<u8> {
+    if k == 0 {
+        return w1(out, 48);
+    } else {
+        if k == 1 {
+            return w1(out, 49);
+        } else {
+            return w1(out, 50);
+        };
+    };
+}
+// selector shape: one call, branch only on a scalar
+fn sel(out: Vec<u8>, k: u64) -> Vec<u8> {
+    let b: u8 = 50;
+    if k == 0 {
+        b = 48;
+    };
+    if k == 1 {
+        b = 49;
+    };
+    return w1(out, b);
+}
+fn main() -> i32 {
+    let o: Vec<u8> = Vec::new();
+    o = early(o, 0);
+    o = tail(o, 1);
+    o = sel(o, 2);
+    return len(o) as i32;
+}
