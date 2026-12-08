@@ -208,6 +208,11 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
         // VEC_CLONE in this toolchain (D3), which cost the first cut
         // of this prototype ~19% at P=16.
         let pr = parse_result(PARSE_INCOMPLETE, 0);
+        // Lane A: raw-span candidate for a materialised write --
+        // set below when the frame is canonical and verbatim-named.
+        let mraw_ok: bool = false;
+        let mraw_start: u64 = 0;
+        let mraw_len: u64 = 0;
         if conns[i].inbuf[conns[i].inoff] == 42 {
             let vstart: u64 = conns[i].inoff;
             let vp = view_parse(&conns[i].inbuf, vstart);
@@ -243,6 +248,13 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                 } else {
                     pr = parse_result(PARSE_OK, vp.consumed);
                     pr.args = view_materialize(&conns[i].inbuf, &vp.refs);
+                    if vp.canon {
+                        if journal_is_verbatim(&pr.args) {
+                            mraw_ok = true;
+                            mraw_start = vstart;
+                            mraw_len = vp.consumed;
+                        };
+                    };
                 };
             } else {
                 pr = parse_result(vp.state, vp.consumed);
@@ -321,7 +333,9 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                             // and its first byte is not '-').
                             let rec_pre: Vec<u8> = Vec::new();
                             if is_write {
-                                rec_pre = journal_record(&pr.args, now_ms);
+                                if mraw_ok != true {
+                                    rec_pre = journal_record(&pr.args, now_ms);
+                                };
                             };
                             let args_mv = pr.args;
                             let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, pob);
@@ -330,7 +344,11 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                             if is_write {
                                 if len(pob) > before {
                                     if pob[before] != 45 {
-                                        aof.pending.push(rec_pre);
+                                        if mraw_ok {
+                                            aof.pending.push(view_copy(&conns[i].inbuf, mraw_start, mraw_len));
+                                        } else {
+                                            aof.pending.push(rec_pre);
+                                        };
                                     };
                                 };
                             };

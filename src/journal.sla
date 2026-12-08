@@ -45,6 +45,38 @@ fn journal_is_write(args: &Vec<Vec<u8>>) -> bool {
     return false;
 }
 
+// Lane A: true when the command's journal record is byte-identical
+// to the raw frame it arrived in, so the poll loop may flush the
+// original RESP bytes instead of re-serialising: every
+// deterministic write except EXPIRE (journaled as PEXPIREAT alone)
+// and SET with expiry options (journaled as plain SET + synthesised
+// PEXPIREAT -- only an exactly-3-argument SET is verbatim). The
+// caller additionally requires the frame to be canonical (all
+// header lines CRLF-terminated, no $-1; see view_parse in view.sla).
+fn journal_is_verbatim(args: &Vec<Vec<u8>>) -> bool {
+    if len(args) == 0 {
+        return false;
+    };
+    let n = &args[0];
+    if bytes_eq_lit_ci(n, STR_PTR("SET"), STR_LEN("SET")) { return len(args) == 3; };
+    if bytes_eq_lit_ci(n, STR_PTR("DEL"), STR_LEN("DEL")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("INCR"), STR_LEN("INCR")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("DECR"), STR_LEN("DECR")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("PEXPIREAT"), STR_LEN("PEXPIREAT")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("PERSIST"), STR_LEN("PERSIST")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("HSET"), STR_LEN("HSET")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("HDEL"), STR_LEN("HDEL")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("LPUSH"), STR_LEN("LPUSH")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("RPUSH"), STR_LEN("RPUSH")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("LPOP"), STR_LEN("LPOP")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("RPOP"), STR_LEN("RPOP")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("SADD"), STR_LEN("SADD")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("SREM"), STR_LEN("SREM")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("ZADD"), STR_LEN("ZADD")) { return true; };
+    if bytes_eq_lit_ci(n, STR_PTR("ZREM"), STR_LEN("ZREM")) { return true; };
+    return false;
+}
+
 // Saturating now + delta, identical rule to commands.sla's
 // expire_deadline.
 fn journal_deadline(now_ms: i64, delta_ms: i64) -> i64 {
