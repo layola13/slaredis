@@ -307,20 +307,30 @@ fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u6
 
 // ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
 
+// Shape rule (D3, probes/hark_p2.sla / hark_p3.sla): a by-value
+// move of the `out` parameter inside a branch that is not the
+// function's single tail lowers to a full VEC_CLONE of the reply
+// buffer. Every writer below therefore reassigns `out` in place
+// (`out = writer(out, ..)`) on each branch and returns it once.
+
 fn vcmd_get(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
     if view_nargs(refs) != 2 {
-        return err_arity(out, STR_PTR("get"), STR_LEN("get"));
+        out = err_arity(out, STR_PTR("get"), STR_LEN("get"));
+    } else {
+        let ko: u64 = view_off(refs, 1);
+        let kl: u64 = view_len(refs, 1);
+        let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl), now_ms);
+        if idx < 0 {
+            out = resp_nil(out);
+        } else {
+            if s.entries[idx as u64].kind != KIND_STRING {
+                out = err_wrongtype(out);
+            } else {
+                out = resp_bulk(out, &s.entries[idx as u64].sval);
+            };
+        };
     };
-    let ko: u64 = view_off(refs, 1);
-    let kl: u64 = view_len(refs, 1);
-    let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl), now_ms);
-    if idx < 0 {
-        return resp_nil(out);
-    };
-    if s.entries[idx as u64].kind != KIND_STRING {
-        return err_wrongtype(out);
-    };
-    return resp_bulk(out, &s.entries[idx as u64].sval);
+    return out;
 }
 
 // SET key value (exactly three arguments; classify guarantees it).
@@ -343,64 +353,92 @@ fn vcmd_set(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>
     return resp_simple(out, STR_PTR("OK"), STR_LEN("OK"));
 }
 
+// Error codes for vcmd_incr_by's single-exit reply.
+const VERR_NONE: u64 = 0;
+const VERR_WRONGTYPE: u64 = 1;
+const VERR_NOT_INT: u64 = 2;
+const VERR_OVERFLOW: u64 = 3;
+
 fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
     let ko: u64 = view_off(refs, 1);
     let kl: u64 = view_len(refs, 1);
     let hash: u64 = view_hash(buf, ko, kl);
     let (idx0, dead0) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
-    if idx0 >= 0 {
-        if s.entries[idx0 as u64].kind != KIND_STRING {
-            return err_wrongtype(out);
-        };
-    };
+    let verr: u64 = VERR_NONE;
     let cur: i64 = 0;
     if idx0 >= 0 {
-        let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
-        if ok != true {
-            return err_not_int(out);
+        if s.entries[idx0 as u64].kind != KIND_STRING {
+            verr = VERR_WRONGTYPE;
+        } else {
+            let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
+            if ok != true {
+                verr = VERR_NOT_INT;
+            } else {
+                cur = v;
+            };
         };
-        cur = v;
     };
-    if delta > 0 {
-        if cur == 9223372036854775807 {
-            return err_overflow(out);
+    if verr == VERR_NONE {
+        if delta > 0 {
+            if cur == 9223372036854775807 {
+                verr = VERR_OVERFLOW;
+            };
+        } else {
+            if cur == 0 - 9223372036854775807 - 1 {
+                verr = VERR_OVERFLOW;
+            };
         };
+    };
+    if verr == VERR_WRONGTYPE {
+        out = err_wrongtype(out);
     } else {
-        if cur == 0 - 9223372036854775807 - 1 {
-            return err_overflow(out);
+        if verr == VERR_NOT_INT {
+            out = err_not_int(out);
+        } else {
+            if verr == VERR_OVERFLOW {
+                out = err_overflow(out);
+            } else {
+                let nv: i64 = cur + delta;
+                let slot: u64 = 0;
+                if idx0 >= 0 {
+                    slot = idx0 as u64;
+                } else {
+                    let key: Vec<u8> = view_copy(buf, ko, kl);
+                    slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
+                };
+                let text: Vec<u8> = Vec::new();
+                let text2 = append_i64(text, nv);
+                s.entries[slot].sval = text2;
+                out = resp_int(out, nv);
+            };
         };
     };
-    let nv: i64 = cur + delta;
-    let slot: u64 = 0;
-    if idx0 >= 0 {
-        slot = idx0 as u64;
-    } else {
-        let key: Vec<u8> = view_copy(buf, ko, kl);
-        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
-    };
-    let text: Vec<u8> = Vec::new();
-    let text2 = append_i64(text, nv);
-    s.entries[slot].sval = text2;
-    return resp_int(out, nv);
+    return out;
 }
 
 fn view_exec(s: &Store, cmd: u64, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
     if cmd == VCMD_GET {
-        return vcmd_get(s, buf, refs, now_ms, out);
-    };
-    if cmd == VCMD_SET {
-        return vcmd_set(s, buf, refs, now_ms, out);
-    };
-    if view_nargs(refs) != 2 {
-        if cmd == VCMD_INCR {
-            return err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
+        out = vcmd_get(s, buf, refs, now_ms, out);
+    } else {
+        if cmd == VCMD_SET {
+            out = vcmd_set(s, buf, refs, now_ms, out);
+        } else {
+            let delta: i64 = 1;
+            if cmd == VCMD_DECR {
+                delta = 0 - 1;
+            };
+            if view_nargs(refs) != 2 {
+                if cmd == VCMD_INCR {
+                    out = err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
+                } else {
+                    out = err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
+                };
+            } else {
+                out = vcmd_incr_by(s, buf, refs, delta, now_ms, out);
+            };
         };
-        return err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
     };
-    if cmd == VCMD_INCR {
-        return vcmd_incr_by(s, buf, refs, 1, now_ms, out);
-    };
-    return vcmd_incr_by(s, buf, refs, 0 - 1, now_ms, out);
+    return out;
 }
 
 // D1 raw-bytes journal record for a view-path write: the command's

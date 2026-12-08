@@ -192,20 +192,27 @@ fn conn_read(conns: &Vec<Conn>, i: u64) -> (bool, bool) {
 // the AOF before their replies are flushed).
 fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthConfig, aof: &AofState) -> bool {
     let ran: bool = false;
+    // Hark D2: the reply buffer is taken out of the connection ONCE
+    // per exec pass and threaded as a local (`pob = writer(pob, ..)`).
+    // Every `let ob = conns[i].outbuf` lowers to a full VEC_CLONE in
+    // this toolchain (D3 finding), so the per-command take/put-back
+    // copied the whole pending reply buffer once per command.
+    let pob = conns[i].outbuf;
     while conns[i].inoff < len(conns[i].inbuf) {
         // Hark D2: multibulk commands are parsed into offset views
         // (view.sla). The hot subset executes on the views; every
         // other command is materialized into the classic owned args
         // and runs the unchanged path below. Inline commands keep
-        // resp_parse. inbuf is moved out for the view block and put
-        // back before anything else touches it.
+        // resp_parse. inbuf is only ever borrowed in place here:
+        // binding it with `let x = conns[i].inbuf` lowers to a full
+        // VEC_CLONE in this toolchain (D3), which cost the first cut
+        // of this prototype ~19% at P=16.
         let pr = parse_result(PARSE_INCOMPLETE, 0);
         if conns[i].inbuf[conns[i].inoff] == 42 {
             let vstart: u64 = conns[i].inoff;
-            let vib = conns[i].inbuf;
-            let vp = view_parse(&vib, vstart);
+            let vp = view_parse(&conns[i].inbuf, vstart);
             if vp.state == PARSE_OK {
-                let vcmd: u64 = view_classify(&vib, &vp.refs);
+                let vcmd: u64 = view_classify(&conns[i].inbuf, &vp.refs);
                 let fast: bool = vcmd != VCMD_NONE;
                 if auth.required {
                     if conns[i].authed != true {
@@ -218,31 +225,28 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                     };
                 };
                 if fast {
-                    let vob = conns[i].outbuf;
-                    let vbefore: u64 = len(vob);
-                    let vob2 = view_exec(s, vcmd, &vib, &vp.refs, now_ms, vob);
-                    let vgrew: bool = len(vob2) > vbefore;
+                    let vbefore: u64 = len(pob);
+                    pob = view_exec(s, vcmd, &conns[i].inbuf, &vp.refs, now_ms, pob);
+                    let vgrew: bool = len(pob) > vbefore;
                     let vok: bool = false;
                     if vgrew {
-                        vok = vob2[vbefore] != 45;
+                        vok = pob[vbefore] != 45;
                     };
-                    conns[i].outbuf = vob2;
                     if aof.enabled {
                         if vcmd != VCMD_GET {
                             if vok {
-                                aof.pending.push(view_journal_record(&vib, vstart, &vp, now_ms));
+                                aof.pending.push(view_journal_record(&conns[i].inbuf, vstart, &vp, now_ms));
                             };
                         };
                     };
                     pr = parse_result(PARSE_VIEW_DONE, vp.consumed);
                 } else {
                     pr = parse_result(PARSE_OK, vp.consumed);
-                    pr.args = view_materialize(&vib, &vp.refs);
+                    pr.args = view_materialize(&conns[i].inbuf, &vp.refs);
                 };
             } else {
                 pr = parse_result(vp.state, vp.consumed);
             };
-            conns[i].inbuf = vib;
         } else {
             pr = resp_parse(&conns[i].inbuf, conns[i].inoff);
         };
@@ -250,8 +254,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
             break;
         };
         if pr.state == PARSE_ERROR {
-            let ob_err = conns[i].outbuf;
-            conns[i].outbuf = resp_error(ob_err, STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
+            pob = resp_error(pob, STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
             conns[i].close_after_flush = true;
             conns[i].inoff = len(conns[i].inbuf);
             break;
@@ -264,30 +267,27 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
             // value-threaded reply buffer: move the field out, run
             // the command, assign the buffer back (probe S6 shape)
             if auth_gate_allows(auth, conns[i].authed, &pr.args) != true {
-                let ob = conns[i].outbuf;
-                conns[i].outbuf = resp_error(ob, STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
+                pob = resp_error(pob, STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
                 ran = true;
             } else {
                 if auth_is_auth_command(&pr.args) {
-                    let ob2 = conns[i].outbuf;
-                    conns[i].outbuf = cmd_auth(auth, &pr.args, ob2);
+                    pob = cmd_auth(auth, &pr.args, pob);
                     if auth_attempt_succeeds(auth, &pr.args) {
                         conns[i].authed = true;
                     };
                     ran = true;
                 } else {
                     if aof_is_rewrite_command(&pr.args) {
-                        let ob4 = conns[i].outbuf;
                         if len(pr.args) != 1 {
-                            conns[i].outbuf = err_arity(ob4, STR_PTR("bgrewriteaof"), STR_LEN("bgrewriteaof"));
+                            pob = err_arity(pob, STR_PTR("bgrewriteaof"), STR_LEN("bgrewriteaof"));
                         } else {
                             if aof.enabled != true {
-                                conns[i].outbuf = resp_error(ob4, STR_PTR("ERR BGREWRITEAOF requires AOF persistence to be enabled"), STR_LEN("ERR BGREWRITEAOF requires AOF persistence to be enabled"));
+                                pob = resp_error(pob, STR_PTR("ERR BGREWRITEAOF requires AOF persistence to be enabled"), STR_LEN("ERR BGREWRITEAOF requires AOF persistence to be enabled"));
                             } else {
                                 if aof_rewrite(aof, s, now_ms) {
-                                    conns[i].outbuf = resp_simple(ob4, STR_PTR("AOF rewrite completed"), STR_LEN("AOF rewrite completed"));
+                                    pob = resp_simple(pob, STR_PTR("AOF rewrite completed"), STR_LEN("AOF rewrite completed"));
                                 } else {
-                                    conns[i].outbuf = resp_error(ob4, STR_PTR("ERR AOF rewrite failed"), STR_LEN("ERR AOF rewrite failed"));
+                                    pob = resp_error(pob, STR_PTR("ERR AOF rewrite failed"), STR_LEN("ERR AOF rewrite failed"));
                                 };
                             };
                         };
@@ -307,12 +307,10 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                             is_write = journal_is_write(&pr.args);
                         };
                         if is_write && aof.broken {
-                            let ob5 = conns[i].outbuf;
-                            conns[i].outbuf = resp_error(ob5, STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused"));
+                            pob = resp_error(pob, STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused"));
                             ran = true;
                         } else {
-                            let ob6 = conns[i].outbuf;
-                            let before: u64 = len(ob6);
+                            let before: u64 = len(pob);
                             // The AOF record is serialized BEFORE
                             // dispatch (knife2): the owned-args
                             // dispatch may move argument buffers
@@ -326,12 +324,12 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                                 rec_pre = journal_record(&pr.args, now_ms);
                             };
                             let args_mv = pr.args;
-                            let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, ob6);
-                            conns[i].outbuf = ob7;
+                            let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, pob);
+                            pob = ob7;
                             ran = true;
                             if is_write {
-                                if len(conns[i].outbuf) > before {
-                                    if conns[i].outbuf[before] != 45 {
+                                if len(pob) > before {
+                                    if pob[before] != 45 {
                                         aof.pending.push(rec_pre);
                                     };
                                 };
@@ -342,6 +340,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
             };
         };
     }
+    conns[i].outbuf = pob;
     // One flush for the whole exec pass (F-perf-4): the staged
     // records reach the file here, still before this
     // connection's replies are flushed by the caller (the AOF
