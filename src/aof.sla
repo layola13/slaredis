@@ -22,6 +22,8 @@
 @import "sa_std/ptr.sa"
 @import "sa_std/string.sa"
 @import "sa_std/core/slice.sa"
+@import "sa_std/task.sai"
+@import "sa_std/time.sai"
 @import "bytes.sla"
 @import "store.sla"
 @import "resp.sla"
@@ -31,6 +33,18 @@
 const AOF_FSYNC_ALWAYS: u8 = 0;
 const AOF_FSYNC_EVERYSEC: u8 = 1;
 const AOF_FSYNC_NO: u8 = 2;
+
+// Lane E async rewrite: worker thread job. `done` is set last;
+// `ok` reports rename success. Fields are transferred exclusively
+// between main thread and worker at the `done` handoff; append
+// records accumulated meanwhile live in AofState.rewrite_pending.
+struct AsyncRewriteJob {
+    tmp: Vec<u8>,
+    dst: Vec<u8>,
+    data: Vec<u8>,
+    done: i32,
+    ok: i32,
+}
 
 // Auto-rewrite trigger: the file must have grown by at least
 // this many bytes since the last rewrite AND at least doubled
@@ -70,6 +84,18 @@ struct AofState {
     // passes; aof_rewrite flushes it before serializing so no
     // staged record can land after the rename.
     pending: Vec<Vec<u8>>,
+    // Async rewrite (Lane E): while `rewriting`, append records
+    // are accumulated in `rewrite_pending`, never written to the
+    // live file; `file` is closed by the rewrite worker and
+    // reopened in event-loop order once `done`. `rewrite_job`
+    // points to the worker job (done/ok). `rewrite_snapshot_len`
+    // remembers serialized snapshot size; trigger/output/fsync
+    // semantics are unchanged; `rewriting` only holds appends.
+    rewriting: bool,
+    rewrite_pending: Vec<Vec<u8>>,
+    rewrite_job: *AsyncRewriteJob,
+    rewrite_handle: u64,
+    rewrite_snapshot_len: u64,
 }
 
 fn aof_state_new(cfg: &AofConfig) -> AofState {
@@ -84,6 +110,11 @@ fn aof_state_new(cfg: &AofConfig) -> AofState {
         unsynced: 0,
         broken: false,
         pending: Vec::new(),
+        rewriting: false,
+        rewrite_pending: Vec::new(),
+        rewrite_job: (0 as ptr) as *AsyncRewriteJob,
+        rewrite_handle: 0,
+        rewrite_snapshot_len: 0,
     };
 }
 
@@ -174,6 +205,33 @@ fn aof_open(st: &AofState) -> bool {
 // refuses further writes with an explicit error (see
 // server.sla) instead of silently continuing unpersisted.
 fn aof_flush_pending(st: &AofState, now_ms: i64) -> bool {
+    if st.enabled != true {
+        return true;
+    };
+    // Async rewrite in progress: hold appends; no write, no sync.
+    if st.rewriting {
+        // fsync=always promises per-pass durability. If this
+        // connection has new appends, wait for in-flight rename,
+        // drain in event-loop order, then sync before replies.
+        let held_some = false;
+        if len(st.pending) > 0 {
+            held_some = true;
+        };
+        if aof_flush_write(st, now_ms) != true {
+            return false;
+        };
+        if st.fsync_mode == AOF_FSYNC_ALWAYS {
+            if held_some {
+                if aof_rewrite_wait_poll(st, now_ms) != true {
+                    return false;
+                };
+                if st.unsynced > 0 {
+                    return aof_sync_now(st, now_ms);
+                };
+            };
+        };
+        return true;
+    };
     if aof_flush_write(st, now_ms) != true {
         return false;
     };
@@ -202,6 +260,20 @@ fn aof_flush_write(st: &AofState, now_ms: i64) -> bool {
     };
     if st.broken {
         return false;
+    };
+    // Async rewrite hold: accumulate finished records in order;
+    // `aof_rewrite_poll` drains them in event-loop order after
+    // rename. `chunks` + clear pattern matches aof_flush_write's
+    // pre-existing toolchain shape; no content is lost.
+    if st.rewriting {
+        let held_chunks = st.pending;
+        st.pending = Vec::new();
+        let hci: u64 = 0;
+        while hci < len(held_chunks) {
+            st.rewrite_pending.push(bytes_clone(&held_chunks[hci]));
+            hci = hci + 1;
+        }
+        return true;
     };
     let chunks = st.pending;
     st.pending = Vec::new();
@@ -280,6 +352,9 @@ fn aof_sync_now(st: &AofState, now_ms: i64) -> bool {
     if st.broken {
         return false;
     };
+    if st.rewriting {
+        return true;   // file handle reserved for async rewrite; nothing unsynced on disk can sync
+    };
     let sst: i32 = sa_fs_file_sync_data(st.file);
     if sst != SA_STD_OK {
         st.broken = true;
@@ -311,6 +386,9 @@ fn aof_append(st: &AofState, rec: &Vec<u8>, now_ms: i64) -> bool {
 // and failed (the state is marked broken in that case); true
 // when no sync was due or the sync succeeded.
 fn aof_tick_sync(st: &AofState, now_ms: i64) -> bool {
+    if st.rewriting {
+        return true;   // rename+reopen happens in aof_rewrite_poll; queued appends then sync per policy
+    };
     if st.fsync_mode == AOF_FSYNC_EVERYSEC {
         if st.unsynced > 0 {
             if now_ms - st.last_sync_ms >= 1000 {
@@ -337,17 +415,22 @@ fn aof_tick(st: &AofState, s: &Store, now_ms: i64) {
     if st.broken {
         return;
     };
+    if aof_rewrite_poll(st, now_ms) != true {
+        return;
+    };
     if aof_tick_sync(st, now_ms) != true {
         return;
     };
-    if st.size >= st.base_size + AOF_REWRITE_MIN_GROWTH {
-        if st.size >= st.base_size * 2 {
-            // A failed auto-rewrite is not fatal and not silent:
-            // the old AOF stays authoritative and the check simply
-            // fires again on a later tick (the same posture Redis
-            // takes). Manual BGREWRITEAOF reports failures to the
-            // requesting client directly.
-            let ok = aof_rewrite(st, s, now_ms);
+    if st.rewriting != true {
+        if st.size >= st.base_size + AOF_REWRITE_MIN_GROWTH {
+            if st.size >= st.base_size * 2 {
+                // A failed auto-rewrite is not fatal and not silent:
+                // the old AOF stays authoritative and the check simply
+                // fires again on a later tick (the same posture Redis
+                // takes). Manual BGREWRITEAOF reports failures to the
+                // requesting client directly.
+                let ok = aof_rewrite_async_start(st, s, now_ms);
+            };
         };
     };
 }
@@ -450,11 +533,20 @@ fn dataset_serialize(s: &Store, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
 // ---- rewrite (compaction) ----
 // Serialize the dataset to <path>.rewrite.tmp, fsync it, then
 // atomically rename it over the live AOF and reopen the append
-// handle. Synchronous in this single-threaded server (a
-// documented deviation from Redis's forked BGREWRITEAOF; see
-// docs/PERSISTENCE.md). Returns false on failure with the old
-// AOF left authoritative whenever that is still possible.
-fn aof_rewrite(st: &AofState, s: &Store, now_ms: i64) -> bool {
+// handle. Returns false on failure with the old AOF left
+// authoritative whenever that is still possible. Two paths:
+//   aof_rewrite_sync  -- synchronous (manual BGREWRITEAOF and
+//                        callers that need completion on return);
+//   aof_rewrite_async_start / aof_rewrite_poll -- Lane E async
+//                        rewrite: identical trigger inputs, output
+//                        bytes, tmp-file + fdatasync + rename +
+//                        reopen + ordering + policy; event loop is
+//                        not blocked by the rewrite; appends are
+//                        held in rewrite_pending and drained in
+//                        event-loop order after rename. `broken`
+//                        latches on any failure; `unsynced` and
+//                        `size`/`base_size` accounting preserved.
+fn aof_rewrite_sync(st: &AofState, s: &Store, now_ms: i64) -> bool {
     if st.enabled != true {
         return false;
     };
@@ -468,6 +560,210 @@ fn aof_rewrite(st: &AofState, s: &Store, now_ms: i64) -> bool {
     };
     let data = dataset_serialize(s, now_ms, Vec::new());
     return aof_swap_in(st, &data, now_ms);
+}
+
+// Async rewrite worker: write tmp + fdatasync + rename. The
+// event loop has flushed pre-snapshot appends, closed the live
+// append handle, and paused new appends. On any failure remove
+// tmp; event loop reopens original/live file and drains appends
+// accumulated during rewrite. `done` is set last.
+fn aof_rewrite_worker(job_arg: ptr) -> void {
+    let job = job_arg as *AsyncRewriteJob;
+    let h: u64 = 0;
+    let tmp_open: bool = false;
+    let wrote: bool = false;
+    let synced: bool = false;
+    let renamed: bool = false;
+    let tp: ptr = VEC_AS_PTR(&(*job).tmp);
+    let dp: ptr = VEC_AS_PTR(&(*job).dst);
+    let tmp_len: u64 = len((*job).tmp);
+    let dst_len: u64 = len((*job).dst);
+    let ost: i32 = sa_std_fs_open_write(tp, tmp_len, 1, &h);
+    if ost == SA_STD_OK {
+        tmp_open = true;
+    };
+    if tmp_open {
+        wrote = aof_write_all(h, &(*job).data);
+    };
+    if wrote {
+        synced = sa_fs_file_sync_data(h) == SA_STD_OK;
+        let cc = sa_fs_file_close(h);
+    } else {
+        if tmp_open {
+            let cc2 = sa_fs_file_close(h);
+        };
+    };
+    if synced {
+        let rst: i32 = sa_fs_rename(tp, tmp_len, dp, dst_len);
+        if rst == SA_STD_OK {
+            renamed = true;
+        };
+    };
+    if renamed != true {
+        let rr = aof_remove_file(&(*job).tmp);
+    };
+    (*job).ok = 0;
+    if renamed {
+        (*job).ok = 1;
+    };
+    (*job).done = 1;
+    return;
+}
+
+fn aof_rewrite_async_start(st: &AofState, s: &Store, now_ms: i64) -> bool {
+    if st.enabled != true {
+        return false;
+    };
+    if st.rewriting {
+        return true;
+    };
+    if aof_flush_pending(st, now_ms) != true {
+        return false;
+    };
+    let data = dataset_serialize(s, now_ms, Vec::new());
+    let snapshot_len: u64 = len(data);
+    let tmp = bytes_clone(&st.path);
+    let tmp2 = bytes_push_lit(tmp, STR_PTR(".rewrite.tmp"), STR_LEN(".rewrite.tmp"));
+    let dst = bytes_clone(&st.path);
+    let job = Box::into_raw(Box::new(AsyncRewriteJob {
+        tmp: tmp2,
+        dst: dst,
+        data: data,
+        done: 0,
+        ok: 0,
+    }));
+    let job_arg: ptr = job as ptr;
+    st.rewrite_snapshot_len = snapshot_len;
+    st.rewriting = true;
+    st.rewrite_job = job;
+    // flushed pending is reflected in snapshot; close live
+    // append handle; worker may rename; reopen in event loop.
+    let cc = sa_fs_file_close(st.file);
+    st.file = 0;
+    let rewrite_spawn = go aof_rewrite_worker(job_arg);
+    st.rewrite_handle = rewrite_spawn;
+    return true;
+}
+
+fn aof_rewrite_queued(st: &AofState, renamed_ok: bool, now_ms: i64) -> bool {
+    let queued = st.rewrite_pending;
+    st.rewrite_pending = Vec::new();
+    let merged: Vec<u8> = Vec::new();
+    let ci: u64 = 0;
+    while ci < len(queued) {
+        merged = sa_vec_u8_extend_from_vec(merged, &queued[ci], 0, len(queued[ci]));
+        ci = ci + 1;
+    }
+    let total: u64 = len(merged);
+    if total == 0 {
+        return true;
+    };
+    if st.file == 0 {
+        st.broken = true;
+        return false;
+    };
+    if aof_write_all(st.file, &merged) != true {
+        st.broken = true;
+        return false;
+    };
+    st.size = st.size + total;
+    st.unsynced = st.unsynced + total;
+    return true;
+}
+
+fn aof_rewrite_finish(st: &AofState, renamed_ok: bool, now_ms: i64) -> bool {
+    let reopened: bool = false;
+    let (ok_open, nh) = aof_open_append(&st.path);
+    if ok_open {
+        st.file = nh;
+        reopened = true;
+    } else {
+        st.broken = true;
+    };
+    if reopened {
+        if renamed_ok {
+            st.size = st.rewrite_snapshot_len;
+            st.base_size = st.rewrite_snapshot_len;
+            st.unsynced = 0;
+            st.last_sync_ms = now_ms;
+        };
+    };
+    let queued_ok = aof_rewrite_queued(st, renamed_ok, now_ms);
+    st.rewriting = false;
+    st.rewrite_job = (0 as ptr) as *AsyncRewriteJob;
+    st.rewrite_handle = 0;
+    if renamed_ok != true {
+        return queued_ok;   // rename failure itself is nonfatal unless reopen/write failed; match aof_swap_in
+    };
+    return reopened && queued_ok;
+}
+
+fn aof_rewrite_wait_poll(st: &AofState, now_ms: i64) -> bool {
+    if st.rewriting != true {
+        return true;
+    };
+    let job = st.rewrite_job as *AsyncRewriteJob;
+    while (*job).done == 0 {
+        let slept = sa_time_sleep_ms(1);   // fsync=always per-pass durability waits; rewrite itself stays off-thread
+    }
+    return aof_rewrite_poll(st, now_ms);
+}
+
+fn aof_rewrite_poll(st: &AofState, now_ms: i64) -> bool {
+    if st.rewriting != true {
+        return true;
+    };
+    let job = st.rewrite_job as *AsyncRewriteJob;
+    if (*job).done == 0 {
+        return true;   // rewrite in progress; no event-loop blocking
+    };
+    let renamed_ok: bool = (*job).ok != 0;
+    if st.rewrite_handle != 0 {
+        let join_status = sa_task_join(st.rewrite_handle);   // already finished; does not block on rewrite work
+    };
+    let raw = st.rewrite_job;
+    let jb = unsafe { Box::from_raw(raw as *AsyncRewriteJob); };
+    let finish_ok = aof_rewrite_finish(st, renamed_ok, now_ms);
+    return finish_ok;
+}
+
+// BGREWRITEAOF-compatible synchronous wrapper: if an async
+// rewrite is already in progress, wait for it, then run a full
+// synchronous rewrite on request. Auto rewrite uses
+// aof_rewrite_async_start; original sync body remains reachable.
+fn aof_rewrite_sync_wait(st: &AofState, s: &Store, now_ms: i64) -> bool {
+    if st.rewriting != true {
+        return aof_rewrite_sync(st, s, now_ms);
+    };
+    // Pull currently staged appends into the async queue first
+    // (ordered after the async snapshot); do NOT call
+    // aof_flush_pending -- under fsync=always it may itself poll
+    // + drain + release the in-flight job. Explicit rewrite below
+    // makes appends durable anyway. Then block on in-flight worker;
+    // drain; run a complete synchronous rewrite on request.
+    if aof_flush_write(st, now_ms) != true {
+        return false;
+    };
+    let job = st.rewrite_job as *AsyncRewriteJob;
+    // Wait for worker (explicit rewrite only; async rewrite itself
+    // never blocks the event loop).
+    if st.rewrite_handle != 0 {
+        let join_status = sa_task_join(st.rewrite_handle);
+    };
+    let renamed_ok: bool = (*job).ok != 0;
+    let raw = st.rewrite_job;
+    let jb = unsafe { Box::from_raw(raw as *AsyncRewriteJob); };
+    if aof_rewrite_finish(st, renamed_ok, now_ms) != true {
+        return false;
+    };
+    return aof_rewrite_sync(st, s, now_ms);
+}
+
+fn aof_rewrite(st: &AofState, s: &Store, now_ms: i64) -> bool {
+    if st.rewriting {
+        return aof_rewrite_sync_wait(st, s, now_ms);   // explicit BGREWRITEAOF
+    };
+    return aof_rewrite_sync(st, s, now_ms);
 }
 
 // Install a serialized dataset as the live AOF: write it to
