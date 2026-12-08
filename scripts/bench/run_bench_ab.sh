@@ -21,6 +21,7 @@ B_BIN=${B_BIN:?set B_BIN}
 TS=$(date +%Y%m%d-%H%M%S)
 OUT=${OUT:-"$ROOT/scripts/bench/results/ab-$TS"}
 mkdir -p "$OUT/raw"
+echo "target,test,pipe,round,rss_kb" > "$OUT/rss.csv"
 export SLAREDIS_LOOP_MODEL=poll
 
 RPORT=16379
@@ -93,12 +94,20 @@ bench() {
 }
 
 parse_raw() {
+    # Lane D fix: redis-benchmark 7.0.15 prints percentile rows as
+    # "50.000% <= 0.311 milliseconds (cumulative count N)", so the
+    # inherited run_bench.sh awk ($1 numeric -> $3/$5) read the 0.000%
+    # row's minimum and a non-numeric token. Parse the latency
+    # summary line instead: "avg min p50 p95 p99 max".
     awk '
         /throughput summary:/ { rps = $3 }
-        /Latency by percentile distribution:/ { lat = 1; next }
-        lat && NF >= 6 && $1 ~ /^[0-9.]+$/ { p50 = $3; p99 = $5; lat = 0 }
+        /latency summary \(msec\):/ { lat = 1; next }
+        lat && NF == 6 { p50 = $3; p99 = $5; lat = 0 }
         END { print rps, p50, p99 }
     ' "$1"
+}
+rss_of() {
+    awk '/^VmHWM:/ { print $2; exit }' "/proc/$1/status" 2>/dev/null || echo ""
 }
 med() { printf '%s\n' "$@" | sort -n | sed -n '2p'; }
 ratio() { awk -v a="$1" -v b="$2" 'BEGIN { if (b == 0) print "n/a"; else printf "%.3f", a / b }'; }
@@ -120,8 +129,12 @@ run() {
     for k in redis aplain bplain aaof baof; do eval "R_$k=''; P_$k=''"; done
     for R in 0 1 2 3; do
         redis-cli -p $RPORT flushall >/dev/null; bench redis $RPORT "$T" "$PIPE" $R
+        RPID=$(redis-cli -p $RPORT info server 2>/dev/null | tr -d '\r' | awk -F: '/^process_id:/ { print $2 }')
+        echo "redis,$T,$PIPE,$R,$(rss_of $RPID)" >> "$OUT/rss.csv"
         for t in aplain bplain aaof baof; do
-            start_t $t; bench $t $(port_of $t) "$T" "$PIPE" $R; stop_t $t
+            start_t $t; bench $t $(port_of $t) "$T" "$PIPE" $R
+            echo "$t,$T,$PIPE,$R,$(rss_of $(cat $PID_FILE_DIR/$t))" >> "$OUT/rss.csv"
+            stop_t $t
         done
         if [ $R -gt 0 ]; then
             for k in redis aplain bplain aaof baof; do
