@@ -295,17 +295,22 @@ fn cmd_set_owned(s: &Store, args: Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> (V
 }
 
 fn cmd_get(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let o: Vec<u8> = out;
     if len(args) != 2 {
-        return err_arity(out, STR_PTR("get"), STR_LEN("get"));
+        o = err_arity(o, STR_PTR("get"), STR_LEN("get"));
+    } else {
+        let idx: i64 = lookup_typed(s, &args[1], KIND_STRING, now_ms);
+        if idx == -1 {
+            o = resp_nil(o);
+        } else {
+            if idx == -2 {
+                o = err_wrongtype(o);
+            } else {
+                o = resp_bulk(o, &s.entries[idx as u64].sval);
+            };
+        };
     };
-    let idx: i64 = lookup_typed(s, &args[1], KIND_STRING, now_ms);
-    if idx == -1 {
-        return resp_nil(out);
-    };
-    if idx == -2 {
-        return err_wrongtype(out);
-    };
-    return resp_bulk(out, &s.entries[idx as u64].sval);
+    return o;
 }
 
 fn cmd_del(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
@@ -366,55 +371,78 @@ fn cmd_type(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
 }
 
 fn incr_by(s: &Store, key: &Vec<u8>, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let o: Vec<u8> = out;
     let hash: u64 = bytes_hash(key);
     let (idx0, dead0) = store_find_slot(s, key, hash, now_ms);
+    let cur: i64 = 0;
+    let bad: i32 = 0;
     if idx0 >= 0 {
         if s.entries[idx0 as u64].kind != KIND_STRING {
-            return err_wrongtype(out);
+            bad = 1;
+        } else {
+            let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
+            if ok != true {
+                bad = 2;
+            } else {
+                cur = v;
+            };
         };
     };
-    let cur: i64 = 0;
-    if idx0 >= 0 {
-        let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
-        if ok != true {
-            return err_not_int(out);
+    if bad == 0 {
+        if delta > 0 {
+            if cur == 9223372036854775807 {
+                bad = 3;
+            };
+        } else {
+            if cur == 0 - 9223372036854775807 - 1 {
+                bad = 3;
+            };
         };
-        cur = v;
     };
-    if delta > 0 {
-        if cur == 9223372036854775807 {
-            return err_overflow(out);
-        };
+    if bad == 1 {
+        o = err_wrongtype(o);
     } else {
-        if cur == 0 - 9223372036854775807 - 1 {
-            return err_overflow(out);
+        if bad == 2 {
+            o = err_not_int(o);
+        } else {
+            if bad == 3 {
+                o = err_overflow(o);
+            } else {
+                let nv: i64 = cur + delta;
+                let slot: u64 = 0;
+                if idx0 >= 0 {
+                    slot = idx0 as u64;
+                } else {
+                    slot = store_insert_at(s, key, hash, KIND_STRING, dead0) as u64;
+                };
+                let text: Vec<u8> = Vec::new();
+                let text2 = append_i64(text, nv);
+                s.entries[slot].sval = text2;
+                o = resp_int(o, nv);
+            };
         };
     };
-    let nv: i64 = cur + delta;
-    let slot: u64 = 0;
-    if idx0 >= 0 {
-        slot = idx0 as u64;
-    } else {
-        slot = store_insert_at(s, key, hash, KIND_STRING, dead0) as u64;
-    };
-    let text: Vec<u8> = Vec::new();
-    let text2 = append_i64(text, nv);
-    s.entries[slot].sval = text2;
-    return resp_int(out, nv);
+    return o;
 }
 
 fn cmd_incr(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let o: Vec<u8> = out;
     if len(args) != 2 {
-        return err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
+        o = err_arity(o, STR_PTR("incr"), STR_LEN("incr"));
+    } else {
+        o = incr_by(s, &args[1], 1, now_ms, o);
     };
-    return incr_by(s, &args[1], 1, now_ms, out);
+    return o;
 }
 
 fn cmd_decr(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+    let o: Vec<u8> = out;
     if len(args) != 2 {
-        return err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
+        o = err_arity(o, STR_PTR("decr"), STR_LEN("decr"));
+    } else {
+        o = incr_by(s, &args[1], 0 - 1, now_ms, o);
     };
-    return incr_by(s, &args[1], 0 - 1, now_ms, out);
+    return o;
 }
 
 fn cmd_expire(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
