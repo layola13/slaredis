@@ -102,7 +102,7 @@ parse_raw() {
     awk '
         /throughput summary:/ { rps = $3 }
         /latency summary \(msec\):/ { lat = 1; next }
-        lat && NF == 6 { p50 = $3; p99 = $5; lat = 0 }
+        lat && NF == 6 && $1 ~ /^[0-9]/ { p50 = $3; p99 = $5; lat = 0 }
         END { print rps, p50, p99 }
     ' "$1"
 }
