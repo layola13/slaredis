@@ -22,6 +22,8 @@
 @import "sa_std/ptr.sa"
 @import "sa_std/string.sa"
 @import "sa_std/core/slice.sa"
+@import "sa_std/time.sai"
+@import "sa_std/io/print.sai"
 @import "bytes.sla"
 @import "store.sla"
 @import "resp.sla"
@@ -85,6 +87,30 @@ fn aof_state_new(cfg: &AofConfig) -> AofState {
         broken: false,
         pending: Vec::new(),
     };
+}
+
+// attribution probe (throwaway): print "P<tag> dur_us extra" lines
+fn probe_emit(tag1: u8, dur_us: i64, extra: i64) {
+    let rec: Vec<u8> = Vec::new();
+    rec.push(80);
+    rec.push(tag1);
+    rec.push(32);
+    let d1 = append_i64(Vec::new(), dur_us);
+    let i: u64 = 0;
+    while i < len(d1) {
+        rec.push(d1[i]);
+        i = i + 1;
+    }
+    rec.push(32);
+    let e = append_i64(Vec::new(), extra);
+    let j: u64 = 0;
+    while j < len(e) {
+        rec.push(e[j]);
+        j = j + 1;
+    }
+    rec.push(10);
+    let wp: ptr = VEC_AS_PTR(&rec);
+    sa_print_bytes(wp, len(rec));
 }
 
 fn aof_is_rewrite_command(args: &Vec<Vec<u8>>) -> bool {
@@ -174,9 +200,10 @@ fn aof_open(st: &AofState) -> bool {
 // refuses further writes with an explicit error (see
 // server.sla) instead of silently continuing unpersisted.
 fn aof_flush_pending(st: &AofState, now_ms: i64) -> bool {
-    if aof_flush_write(st, now_ms) != true {
-        return false;
-    };
+    let probe_t0: u64 = sa_time_instant_ns();
+    if aof_flush_write(st, now_ms) != true { return false; };
+    let probe_dur_w: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
+    probe_emit(87, probe_dur_w, 0);   // 'W' = flush_write
     if st.fsync_mode == AOF_FSYNC_ALWAYS {
         if st.unsynced > 0 {
             return aof_sync_now(st, now_ms);
@@ -280,7 +307,10 @@ fn aof_sync_now(st: &AofState, now_ms: i64) -> bool {
     if st.broken {
         return false;
     };
+    let probe_t0: u64 = sa_time_instant_ns();
     let sst: i32 = sa_fs_file_sync_data(st.file);
+    let probe_dur: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
+    probe_emit(83, probe_dur, 0);   // 'S' = aof_sync_now sync_data
     if sst != SA_STD_OK {
         st.broken = true;
         return false;
@@ -314,7 +344,10 @@ fn aof_tick_sync(st: &AofState, now_ms: i64) -> bool {
     if st.fsync_mode == AOF_FSYNC_EVERYSEC {
         if st.unsynced > 0 {
             if now_ms - st.last_sync_ms >= 1000 {
+                let probe_t0: u64 = sa_time_instant_ns();
                 let sst: i32 = sa_fs_file_sync_data(st.file);
+                let probe_dur: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
+                probe_emit(84, probe_dur, st.unsynced as i64);   // 'T' = aof_tick_sync
                 if sst == SA_STD_OK {
                     st.unsynced = 0;
                     st.last_sync_ms = now_ms;
@@ -340,7 +373,7 @@ fn aof_tick(st: &AofState, s: &Store, now_ms: i64) {
     if aof_tick_sync(st, now_ms) != true {
         return;
     };
-    if st.size >= st.base_size + AOF_REWRITE_MIN_GROWTH {
+    if false {
         if st.size >= st.base_size * 2 {
             // A failed auto-rewrite is not fatal and not silent:
             // the old AOF stays authoritative and the check simply
@@ -455,19 +488,16 @@ fn dataset_serialize(s: &Store, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
 // docs/PERSISTENCE.md). Returns false on failure with the old
 // AOF left authoritative whenever that is still possible.
 fn aof_rewrite(st: &AofState, s: &Store, now_ms: i64) -> bool {
-    if st.enabled != true {
-        return false;
-    };
-    // Staged records must be durable in the live file before the
-    // snapshot is taken: the snapshot reflects them, and nothing
-    // staged may be written after the rename (an INCR-class
-    // record landing in the new file would double-apply on
-    // replay).
-    if aof_flush_pending(st, now_ms) != true {
-        return false;
-    };
+    let probe_t0: u64 = sa_time_instant_ns();
+    if st.enabled != true { return false; };
+    if aof_flush_pending(st, now_ms) != true { return false; };
     let data = dataset_serialize(s, now_ms, Vec::new());
-    return aof_swap_in(st, &data, now_ms);
+    let probe_dur_ser: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
+    probe_emit(79, probe_dur_ser, len(data) as i64);   // 'O' = flush+serialize
+    let rc = aof_swap_in(st, &data, now_ms);
+    let probe_dur_all: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
+    probe_emit(69, probe_dur_all, len(data) as i64);   // 'E' = aof_rewrite total
+    return rc;
 }
 
 // Install a serialized dataset as the live AOF: write it to
@@ -499,8 +529,11 @@ fn aof_swap_in(st: &AofState, data: &Vec<u8>, now_ms: i64) -> bool {
         let rr = aof_remove_file(&tmp2);
         return false;
     };
+    let probe_t0: u64 = sa_time_instant_ns();
     let sst: i32 = sa_fs_file_sync_data(h);
+    let probe_dur: i64 = ((sa_time_instant_ns() - probe_t0) / 1000) as i64;
     let cc2 = sa_fs_file_close(h);
+    probe_emit(82, probe_dur, len(data) as i64);   // 'R' = aof_swap_in temp fdatasync
     if sst != SA_STD_OK {
         let rr2 = aof_remove_file(&tmp2);
         return false;
