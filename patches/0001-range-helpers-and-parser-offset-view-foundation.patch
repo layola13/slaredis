@@ -1,0 +1,286 @@
+diff --git a/src/bytes.sla b/src/bytes.sla
+index 8af719f..1c66e92 100644
+--- a/src/bytes.sla
++++ b/src/bytes.sla
+@@ -114,6 +114,64 @@ fn bytes_hash(a: &Vec<u8>) -> u64 {
+     return h;
+ }
+ 
++// Range forms over a borrowed buffer (view execution path): same
++// FNV-1a / equality semantics as the Vec forms above, over
++// buf[lo..hi] without materialising a Vec. Callers guarantee
++// lo <= hi <= len(buf).
++fn bytes_hash_range(buf: &Vec<u8>, lo: u64, hi: u64) -> u64 {
++    let h: u64 = 14695981039346656037u64;
++    let i: u64 = lo;
++    while i < hi {
++        h = (h ^ (buf[i] as u64)) * 1099511628211;
++        i = i + 1;
++    }
++    return h;
++}
++
++fn bytes_eq_range_vec(buf: &Vec<u8>, lo: u64, hi: u64, b: &Vec<u8>) -> bool {
++    if hi - lo != len(b) {
++        return false;
++    };
++    let i: u64 = 0;
++    while i < len(b) {
++        if buf[lo + i] != b[i] {
++            return false;
++        };
++        i = i + 1;
++    }
++    return true;
++}
++
++fn bytes_eq_lit_ci_range(buf: &Vec<u8>, lo: u64, hi: u64, lit: ptr, lit_len: u64) -> bool {
++    if hi - lo != lit_len {
++        return false;
++    };
++    let i: u64 = 0;
++    while i < lit_len {
++        let x: u8 = buf[lo + i];
++        let y: u8 = PTR_BYTE_AT(lit, i);
++        if x >= 97 && x <= 122 {
++            x = x - 32;
++        };
++        if y >= 97 && y <= 122 {
++            y = y - 32;
++        };
++        if x != y {
++            return false;
++        };
++        i = i + 1;
++    }
++    return true;
++}
++
++fn bytes_clone_range(buf: &Vec<u8>, lo: u64, hi: u64) -> Vec<u8> {
++    let out: Vec<u8> = Vec::new();
++    if hi > lo {
++        out = sa_vec_u8_extend_from_vec(out, buf, lo, hi - lo);
++    };
++    return out;
++}
++
+ // ---- integers ----
+ 
+ // Parse buf[lo..hi] as a strict Redis-style i64 ("string2l" rules):
+diff --git a/src/journal.sla b/src/journal.sla
+index 6fb0efd..03448e3 100644
+--- a/src/journal.sla
++++ b/src/journal.sla
+@@ -45,6 +45,37 @@ fn journal_is_write(args: &Vec<Vec<u8>>) -> bool {
+     return false;
+ }
+ 
++// True when the command's journal record is byte-identical to the
++// raw frame it arrived in, so the poll loop may flush the original
++// RESP bytes instead of re-serialising: every deterministic write
++// except EXPIRE (journaled as PEXPIREAT alone) and SET with expiry
++// options (journaled as plain SET + synthesised PEXPIREAT -- only an
++// exactly-3-argument SET is verbatim). The caller additionally
++// requires the frame to be canonical (see ParseResult.canon).
++fn journal_is_verbatim(args: &Vec<Vec<u8>>) -> bool {
++    if len(args) == 0 {
++        return false;
++    };
++    let n = &args[0];
++    if bytes_eq_lit_ci(n, STR_PTR("SET"), STR_LEN("SET")) { return len(args) == 3; };
++    if bytes_eq_lit_ci(n, STR_PTR("DEL"), STR_LEN("DEL")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("INCR"), STR_LEN("INCR")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("DECR"), STR_LEN("DECR")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("PEXPIREAT"), STR_LEN("PEXPIREAT")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("PERSIST"), STR_LEN("PERSIST")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("HSET"), STR_LEN("HSET")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("HDEL"), STR_LEN("HDEL")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("LPUSH"), STR_LEN("LPUSH")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("RPUSH"), STR_LEN("RPUSH")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("LPOP"), STR_LEN("LPOP")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("RPOP"), STR_LEN("RPOP")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("SADD"), STR_LEN("SADD")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("SREM"), STR_LEN("SREM")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("ZADD"), STR_LEN("ZADD")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("ZREM"), STR_LEN("ZREM")) { return true; };
++    return false;
++}
++
+ // Saturating now + delta, identical rule to commands.sla's
+ // expire_deadline.
+ fn journal_deadline(now_ms: i64, delta_ms: i64) -> i64 {
+diff --git a/src/resp.sla b/src/resp.sla
+index fcae0df..8cc482c 100644
+--- a/src/resp.sla
++++ b/src/resp.sla
+@@ -29,10 +29,23 @@ struct ParseResult {
+     state: i32,
+     args: Vec<Vec<u8>>,
+     consumed: u64,
++    // Offset-view fields (poll fast path): for a multibulk frame,
++    // `offs` holds (absolute offset, length) pairs into the parse
++    // buffer for every argument, in order (a $-1 null bulk records
++    // length 0 at the position after its header). `canon` is true
++    // only for a multibulk frame whose *N and $len header lines all
++    // end in exact CRLF and which contains no $-1 -- i.e. whose raw
++    // bytes are byte-identical to the journal's re-serialisation.
++    // `multi` distinguishes multibulk framing from inline commands
++    // (inline frames leave offs empty). The goroutine model and AOF
++    // replay consume only state/args/consumed and ignore these.
++    offs: Vec<u64>,
++    canon: bool,
++    multi: bool,
+ }
+ 
+ fn parse_result(state: i32, consumed: u64) -> ParseResult {
+-    return ParseResult { state: state, args: Vec::new(), consumed: consumed };
++    return ParseResult { state: state, args: Vec::new(), consumed: consumed, offs: Vec::new(), canon: false, multi: false };
+ }
+ 
+ // Find the LF ending the line that starts at pos. Returns
+@@ -77,6 +90,11 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
+             return parse_result(PARSE_ERROR, 0);
+         };
+         let args: Vec<Vec<u8>> = Vec::new();
++        let voffs: Vec<u64> = Vec::new();
++        let canon: bool = true;
++        if next - cend != 2 {
++            canon = false;
++        };
+         let pos: u64 = next;
+         let k: i64 = 0;
+         while k < n {
+@@ -93,6 +111,9 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
+                 args = Vec::new();
+                 return parse_result(PARSE_INCOMPLETE, 0);
+             };
++            if n2 - c2 != 2 {
++                canon = false;
++            };
+             let (ok2, blen) = parse_i64_range(buf, pos + 1, c2);
+             if ok2 != true {
+                 args = Vec::new();
+@@ -104,6 +125,9 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
+             };
+             if blen == -1 {
+                 args.push(Vec::new());
++                voffs.push(n2);
++                voffs.push(0);
++                canon = false;
+                 pos = n2;
+             } else {
+                 let blen_u: u64 = blen as u64;
+@@ -127,12 +151,17 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
+                 let arg: Vec<u8> = Vec::new();
+                 let arg2 = sa_vec_u8_extend_from_vec(arg, buf, n2, blen_u);
+                 args.push(arg2);
++                voffs.push(n2);
++                voffs.push(blen_u);
+                 pos = n2 + blen_u + 2;
+             };
+             k = k + 1;
+         }
+         let done = parse_result(PARSE_OK, pos - start);
+         done.args = args;
++        done.offs = voffs;
++        done.canon = canon;
++        done.multi = true;
+         return done;
+     };
+     // inline command: one line, whitespace-split
+diff --git a/src/store.sla b/src/store.sla
+index 3e3b82e..60fdbcc 100644
+--- a/src/store.sla
++++ b/src/store.sla
+@@ -241,6 +241,50 @@ fn idx_probe(s: &Store, key: &Vec<u8>, key_hash: u64) -> (i64, u64) {
+     return (-1, 0);
+ }
+ 
++// idx_probe over a borrowed byte range buf[lo..hi] (view path):
++// identical probe semantics to idx_probe, with the hash and the
++// byte equality computed on the range instead of a materialised
++// key Vec.
++fn idx_probe_range(s: &Store, buf: &Vec<u8>, lo: u64, hi: u64, key_hash: u64) -> (i64, u64) {
++    let ix_cap: u64 = len(s.index);
++    if ix_cap == 0 {
++        return (-1, 0);
++    };
++    let ix_mask: u64 = ix_cap - 1;
++    let ix_pos: u64 = idx_mix(key_hash) & ix_mask;
++    let ix_tomb: i64 = -1;
++    let ix_n: u64 = 0;
++    while ix_n < ix_cap {
++        let ix_cell: i64 = s.index[ix_pos];
++        if ix_cell == 0 {
++            if ix_tomb >= 0 {
++                return (-1, ix_tomb as u64);
++            };
++            return (-1, ix_pos);
++        };
++        if ix_cell == IDX_TOMB {
++            if ix_tomb < 0 {
++                ix_tomb = ix_pos as i64;
++            };
++        } else {
++            let ix_ei: u64 = (ix_cell - 1) as u64;
++            if s.entries[ix_ei].kind != KIND_DEAD {
++                if s.entries[ix_ei].key_hash == key_hash {
++                    if bytes_eq_range_vec(buf, lo, hi, &s.entries[ix_ei].key) {
++                        return (ix_ei as i64, ix_pos);
++                    };
++                };
++            };
++        };
++        ix_pos = (ix_pos + 1) & ix_mask;
++        ix_n = ix_n + 1;
++    }
++    if ix_tomb >= 0 {
++        return (-1, ix_tomb as u64);
++    };
++    return (-1, 0);
++}
++
+ // Place entry `ei` in a freshly built (all-empty) index by hash
+ // alone -- keys are unique, so no byte comparison is needed.
+ fn idx_put_fresh(s: &Store, key_hash: u64, ei: u64) {
+@@ -913,6 +957,25 @@ fn store_find_slot(s: &Store, key: &Vec<u8>, key_hash: u64, now_ms: i64) -> (i64
+     return (fs_idx, fs_d);
+ }
+ 
++// store_find_slot over a borrowed byte range (view path): same
++// lazy-expiry and tombstone-slot semantics as store_find_slot.
++fn store_find_slot_range(s: &Store, buf: &Vec<u8>, lo: u64, hi: u64, key_hash: u64, now_ms: i64) -> (i64, i64) {
++    let (fs_idx, _fs_cell) = idx_probe_range(s, buf, lo, hi, key_hash);
++    if fs_idx < 0 {
++        return (-1, fh_peek(s));
++    };
++    let fs_u: u64 = fs_idx as u64;
++    if entry_expired(s, fs_u, now_ms) {
++        entry_tombstone(s, fs_u);
++        return (-1, fh_peek(s));
++    };
++    let fs_d: i64 = fh_peek(s);
++    if fs_d >= fs_idx {
++        return (fs_idx, -1);
++    };
++    return (fs_idx, fs_d);
++}
++
+ // Find a live entry by key. Applies lazy expiry: an expired entry
+ // is tombstoned and reported missing. Returns the index or -1.
+ fn store_find(s: &Store, key: &Vec<u8>, key_hash: u64, now_ms: i64) -> i64 {
+@@ -966,6 +1029,14 @@ fn store_insert_at_owned(s: &Store, key: Vec<u8>, key_hash: u64, kind: u8, dead:
+     return ni as i64;
+ }
+ 
++// store_insert_at over a borrowed byte range (view path): the
++// key is materialised exactly once, here at the write into the
++// keyspace, and moved into the entry (no second clone).
++fn store_insert_range(s: &Store, buf: &Vec<u8>, lo: u64, hi: u64, key_hash: u64, kind: u8, dead: i64) -> i64 {
++    let key = bytes_clone_range(buf, lo, hi);
++    return store_insert_at_owned(s, key, key_hash, kind, dead);
++}
++
+ // Insert a fresh entry of the given kind (caller has verified the
+ // key is absent). Reuses the smallest tombstone slot when one
+ // exists -- the slot the pre-B1 scan found first.

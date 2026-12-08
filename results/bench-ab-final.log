@@ -1,0 +1,33 @@
+done: set P=1
+done: get P=1
+done: incr P=1
+done: hset P=1
+done: lpush P=1
+done: sadd P=1
+done: zadd P=1
+done: set P=16
+done: get P=16
+done: incr P=16
+BENCH_DONE /content/slaredis-fix/results/bench-ab-final
+# A/B bench 20261208-122215
+
+Host: Linux 85e539cd135b 6.6.159+ #1 SMP Thu Oct 22 03:07:54 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Redis: Redis server v=7.0.15 sha=00000000:0 malloc=jemalloc-5.2.1 bits=64 build=190a9bd49a043112
+A: /content/slaredis-fix/slaredis-base/src/main
+B: /content/slaredis-fix/slaredis-laneB/src/main
+Loop model: poll
+Load: -c 50 -n 100000 -d 3 (lpush -n 10000), empty dataset per invocation, medians of 3 after 1 warmup;
+per round the order is redis, A, B, A+AOF, B+AOF.
+
+| scenario | redis ops/s | A ops/s | B ops/s | B/A | A/redis | B/redis | redis p99 | A p99 | B p99 | A+AOF ops/s | B+AOF ops/s | B/A (AOF) | A+AOF p99 | B+AOF p99 | T50 A | T50 B | T50 A+AOF | T50 B+AOF |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| set P=1 | 95419.85 | 96805.42 | 102040.81 | 1.054 | 1.015 | 1.069 | 0.767 | 0.919 | 0.767 | 86355.79 | 95602.30 | 1.107 | 1.127 | 0.983 | PASS | PASS | PASS | PASS |
+| get P=1 | 94517.96 | 100908.17 | 99108.03 | 0.982 | 1.068 | 1.049 | 0.719 | 0.847 | 0.775 | 94428.70 | 95419.85 | 1.010 | 0.831 | 0.831 | PASS | PASS | PASS | PASS |
+| incr P=1 | 90415.91 | 94428.70 | 99206.34 | 1.051 | 1.044 | 1.097 | 0.767 | 0.839 | 0.767 | 89766.61 | 96246.39 | 1.072 | 1.079 | 0.871 | PASS | PASS | PASS | PASS |
+| hset P=1 | 88417.33 | 92165.90 | 95328.88 | 1.034 | 1.042 | 1.078 | 0.743 | 1.071 | 0.991 | 81037.28 | 80580.17 | 0.994 | 1.207 | 1.199 | PASS | PASS | PASS | PASS |
+| lpush P=1 | 95238.10 | 91743.12 | 86956.52 | 0.948 | 0.963 | 0.913 | 0.799 | 1.071 | 1.191 | 89285.71 | 84033.61 | 0.941 | 1.151 | 1.231 | PASS | PASS | PASS | PASS |
+| sadd P=1 | 92421.44 | 104931.80 | 100200.40 | 0.955 | 1.135 | 1.084 | 0.823 | 0.855 | 0.903 | 81967.21 | 81766.15 | 0.998 | 1.231 | 1.303 | PASS | PASS | PASS | PASS |
+| zadd P=1 | 91407.68 | 92165.90 | 91575.09 | 0.994 | 1.008 | 1.002 | 0.823 | 0.983 | 1.007 | 75471.70 | 74515.65 | 0.987 | 1.247 | 1.255 | PASS | PASS | PASS | PASS |
+| set P=16 | 1030927.81 | 485436.91 | 628930.81 | 1.296 | 0.471 | 0.610 | 1.183 | 2.983 | 2.199 | 315457.41 | 469483.56 | 1.488 | 9.151 | 8.839 | FAIL | PASS | FAIL | FAIL |
+| get P=16 | 1204819.38 | 537634.38 | 900900.88 | 1.676 | 0.446 | 0.748 | 1.047 | 2.791 | 1.623 | 497512.44 | 826446.31 | 1.661 | 2.839 | 1.607 | FAIL | PASS | FAIL | PASS |
+| incr P=16 | 1111111.12 | 476190.50 | 684931.50 | 1.438 | 0.429 | 0.616 | 1.191 | 2.759 | 2.071 | 337837.84 | 526315.81 | 1.558 | 8.511 | 8.167 | FAIL | PASS | FAIL | FAIL |

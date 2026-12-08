@@ -1,0 +1,111 @@
+From 5dc5588b7a640ead8bfc7a6ecbf01f373e5b30e5 Mon Sep 17 00:00:00 2001
+From: slaredis-fix <fix@local>
+Date: Tue, 8 Dec 2026 12:16:51 +0000
+Subject: [PATCH 4/7] Lane A: raw-bytes journaling for all canonical verbatim
+ writes (journal_is_verbatim + materialised-path raw span)
+
+---
+ src/journal.sla | 32 ++++++++++++++++++++++++++++++++
+ src/server.sla  | 22 ++++++++++++++++++++--
+ 2 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/src/journal.sla b/src/journal.sla
+index 6fb0efd..69be7e8 100644
+--- a/src/journal.sla
++++ b/src/journal.sla
+@@ -45,6 +45,38 @@ fn journal_is_write(args: &Vec<Vec<u8>>) -> bool {
+     return false;
+ }
+ 
++// Lane A: true when the command's journal record is byte-identical
++// to the raw frame it arrived in, so the poll loop may flush the
++// original RESP bytes instead of re-serialising: every
++// deterministic write except EXPIRE (journaled as PEXPIREAT alone)
++// and SET with expiry options (journaled as plain SET + synthesised
++// PEXPIREAT -- only an exactly-3-argument SET is verbatim). The
++// caller additionally requires the frame to be canonical (all
++// header lines CRLF-terminated, no $-1; see view_parse in view.sla).
++fn journal_is_verbatim(args: &Vec<Vec<u8>>) -> bool {
++    if len(args) == 0 {
++        return false;
++    };
++    let n = &args[0];
++    if bytes_eq_lit_ci(n, STR_PTR("SET"), STR_LEN("SET")) { return len(args) == 3; };
++    if bytes_eq_lit_ci(n, STR_PTR("DEL"), STR_LEN("DEL")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("INCR"), STR_LEN("INCR")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("DECR"), STR_LEN("DECR")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("PEXPIREAT"), STR_LEN("PEXPIREAT")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("PERSIST"), STR_LEN("PERSIST")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("HSET"), STR_LEN("HSET")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("HDEL"), STR_LEN("HDEL")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("LPUSH"), STR_LEN("LPUSH")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("RPUSH"), STR_LEN("RPUSH")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("LPOP"), STR_LEN("LPOP")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("RPOP"), STR_LEN("RPOP")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("SADD"), STR_LEN("SADD")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("SREM"), STR_LEN("SREM")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("ZADD"), STR_LEN("ZADD")) { return true; };
++    if bytes_eq_lit_ci(n, STR_PTR("ZREM"), STR_LEN("ZREM")) { return true; };
++    return false;
++}
++
+ // Saturating now + delta, identical rule to commands.sla's
+ // expire_deadline.
+ fn journal_deadline(now_ms: i64, delta_ms: i64) -> i64 {
+diff --git a/src/server.sla b/src/server.sla
+index 562317d..84568b2 100644
+--- a/src/server.sla
++++ b/src/server.sla
+@@ -208,6 +208,11 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+         // VEC_CLONE in this toolchain (D3), which cost the first cut
+         // of this prototype ~19% at P=16.
+         let pr = parse_result(PARSE_INCOMPLETE, 0);
++        // Lane A: raw-span candidate for a materialised write --
++        // set below when the frame is canonical and verbatim-named.
++        let mraw_ok: bool = false;
++        let mraw_start: u64 = 0;
++        let mraw_len: u64 = 0;
+         if conns[i].inbuf[conns[i].inoff] == 42 {
+             let vstart: u64 = conns[i].inoff;
+             let vp = view_parse(&conns[i].inbuf, vstart);
+@@ -243,6 +248,13 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                 } else {
+                     pr = parse_result(PARSE_OK, vp.consumed);
+                     pr.args = view_materialize(&conns[i].inbuf, &vp.refs);
++                    if vp.canon {
++                        if journal_is_verbatim(&pr.args) {
++                            mraw_ok = true;
++                            mraw_start = vstart;
++                            mraw_len = vp.consumed;
++                        };
++                    };
+                 };
+             } else {
+                 pr = parse_result(vp.state, vp.consumed);
+@@ -321,7 +333,9 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                             // and its first byte is not '-').
+                             let rec_pre: Vec<u8> = Vec::new();
+                             if is_write {
+-                                rec_pre = journal_record(&pr.args, now_ms);
++                                if mraw_ok != true {
++                                    rec_pre = journal_record(&pr.args, now_ms);
++                                };
+                             };
+                             let args_mv = pr.args;
+                             let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, pob);
+@@ -330,7 +344,11 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                             if is_write {
+                                 if len(pob) > before {
+                                     if pob[before] != 45 {
+-                                        aof.pending.push(rec_pre);
++                                        if mraw_ok {
++                                            aof.pending.push(view_copy(&conns[i].inbuf, mraw_start, mraw_len));
++                                        } else {
++                                            aof.pending.push(rec_pre);
++                                        };
+                                     };
+                                 };
+                             };
+-- 
+2.43.0
+

@@ -1,0 +1,280 @@
+From bfc1c0b62110e89f87c04a32e5a83e46d333e0f1 Mon Sep 17 00:00:00 2001
+From: slaredis-fix <fix@local>
+Date: Tue, 8 Dec 2026 13:02:34 +0000
+Subject: [PATCH] Lane F: single-tail reshape of cmd_set + cmd_set_owned (8->0
+ VEC_CLONE each); exec_command_move evaluated - requires take/replace
+
+---
+ src/commands.sla | 227 ++++++++++++++++++++++++++++-------------------
+ 1 file changed, 137 insertions(+), 90 deletions(-)
+
+diff --git a/src/commands.sla b/src/commands.sla
+index 1d5d41c..016f2ca 100644
+--- a/src/commands.sla
++++ b/src/commands.sla
+@@ -170,62 +170,85 @@ fn cmd_echo(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
+ }
+ 
+ fn cmd_set(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
++    // Lane F: single-tail form. Every error branch reassigns `o`
++    // and short-circuits; keyspace changes run only when no error
++    // was produced; one return point.
++    let o: Vec<u8> = out;
+     if len(args) < 3 {
+-        return err_arity(out, STR_PTR("set"), STR_LEN("set"));
+-    };
+-    let deadline: i64 = 0;
+-    let i: u64 = 3;
+-    while i < len(args) {
+-        if bytes_eq_lit_ci(&args[i], STR_PTR("EX"), STR_LEN("EX")) {
+-            if deadline != 0 {
+-                return err_syntax(out);
+-            };
+-            if i + 1 >= len(args) {
+-                return err_syntax(out);
+-            };
+-            let (ok, sec) = parse_i64_full(&args[i + 1]);
+-            if ok != true || sec <= 0 {
+-                return err_invalid_expire_set(out);
+-            };
+-            if sec > 9223372036854775807 / 1000 {
+-                deadline = 9223372036854775807;
+-            } else {
+-                deadline = expire_deadline(now_ms, sec * 1000);
+-            };
+-            i = i + 2;
+-        } else {
+-            if bytes_eq_lit_ci(&args[i], STR_PTR("PX"), STR_LEN("PX")) {
++        o = err_arity(o, STR_PTR("set"), STR_LEN("set"));
++    } else {
++        let deadline: i64 = 0;
++        let i: u64 = 3;
++        let bad: bool = false;
++        while i < len(args) {
++            if bytes_eq_lit_ci(&args[i], STR_PTR("EX"), STR_LEN("EX")) {
+                 if deadline != 0 {
+-                    return err_syntax(out);
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
+                 };
+                 if i + 1 >= len(args) {
+-                    return err_syntax(out);
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
++                };
++                let (ok, sec) = parse_i64_full(&args[i + 1]);
++                if ok != true || sec <= 0 {
++                    o = err_invalid_expire_set(o);
++                    bad = true;
++                    break;
+                 };
+-                let (ok2, ms) = parse_i64_full(&args[i + 1]);
+-                if ok2 != true || ms <= 0 {
+-                    return err_invalid_expire_set(out);
++                if sec > 9223372036854775807 / 1000 {
++                    deadline = 9223372036854775807;
++                } else {
++                    deadline = expire_deadline(now_ms, sec * 1000);
+                 };
+-                deadline = expire_deadline(now_ms, ms);
+                 i = i + 2;
+             } else {
+-                return err_syntax(out);
++                if bytes_eq_lit_ci(&args[i], STR_PTR("PX"), STR_LEN("PX")) {
++                    if deadline != 0 {
++                        o = err_syntax(o);
++                        bad = true;
++                        break;
++                    };
++                    if i + 1 >= len(args) {
++                        o = err_syntax(o);
++                        bad = true;
++                        break;
++                    };
++                    let (ok2, ms) = parse_i64_full(&args[i + 1]);
++                    if ok2 != true || ms <= 0 {
++                        o = err_invalid_expire_set(o);
++                        bad = true;
++                        break;
++                    };
++                    deadline = expire_deadline(now_ms, ms);
++                    i = i + 2;
++                } else {
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
++                };
+             };
++        }
++        if bad != true {
++            // One scan and one hash for the find-or-insert (F-perf-5):
++            // the M1 shape hashed the key twice and scanned twice.
++            let hash: u64 = bytes_hash(&args[1]);
++            let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
++            let slot: u64 = 0;
++            if idx >= 0 {
++                slot = idx as u64;
++                entry_reset(s, slot, KIND_STRING);
++            } else {
++                slot = store_insert_at(s, &args[1], hash, KIND_STRING, dead) as u64;
++            };
++            s.entries[slot].sval = bytes_clone(&args[2]);
++            s.entries[slot].expire_ms = deadline;
++            o = resp_simple(o, STR_PTR("OK"), STR_LEN("OK"));
+         };
+-    }
+-    // One scan and one hash for the find-or-insert (F-perf-5):
+-    // the M1 shape hashed the key twice and scanned twice.
+-    let hash: u64 = bytes_hash(&args[1]);
+-    let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
+-    let slot: u64 = 0;
+-    if idx >= 0 {
+-        slot = idx as u64;
+-        entry_reset(s, slot, KIND_STRING);
+-    } else {
+-        slot = store_insert_at(s, &args[1], hash, KIND_STRING, dead) as u64;
+     };
+-    s.entries[slot].sval = bytes_clone(&args[2]);
+-    s.entries[slot].expire_ms = deadline;
+-    return resp_simple(out, STR_PTR("OK"), STR_LEN("OK"));
++    return o;
+ }
+ 
+ // Owned-args SET (knife2): identical semantics to cmd_set, but
+@@ -236,62 +259,86 @@ fn cmd_set(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8>
+ // untouched. Used only by the poll server loop through
+ // exec_command_move; AOF replay keeps the borrowing cmd_set.
+ fn cmd_set_owned(s: &Store, args: Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> (Vec<Vec<u8>>, Vec<u8>) {
++    // Lane F: single-tail form. `args` is returned on every path;
++    // nothing inside `args` is conditionally moved before the
++    // single tail return except the two element extractions in the
++    // no-error success branch (in-place Vec::remove on `args`).
++    let o: Vec<u8> = out;
+     if len(args) < 3 {
+-        return (args, err_arity(out, STR_PTR("set"), STR_LEN("set")));
+-    };
+-    let deadline: i64 = 0;
+-    let i: u64 = 3;
+-    while i < len(args) {
+-        if bytes_eq_lit_ci(&args[i], STR_PTR("EX"), STR_LEN("EX")) {
+-            if deadline != 0 {
+-                return (args, err_syntax(out));
+-            };
+-            if i + 1 >= len(args) {
+-                return (args, err_syntax(out));
+-            };
+-            let (ok, sec) = parse_i64_full(&args[i + 1]);
+-            if ok != true || sec <= 0 {
+-                return (args, err_invalid_expire_set(out));
+-            };
+-            if sec > 9223372036854775807 / 1000 {
+-                deadline = 9223372036854775807;
+-            } else {
+-                deadline = expire_deadline(now_ms, sec * 1000);
+-            };
+-            i = i + 2;
+-        } else {
+-            if bytes_eq_lit_ci(&args[i], STR_PTR("PX"), STR_LEN("PX")) {
++        o = err_arity(o, STR_PTR("set"), STR_LEN("set"));
++    } else {
++        let deadline: i64 = 0;
++        let i: u64 = 3;
++        let bad: bool = false;
++        while i < len(args) {
++            if bytes_eq_lit_ci(&args[i], STR_PTR("EX"), STR_LEN("EX")) {
+                 if deadline != 0 {
+-                    return (args, err_syntax(out));
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
+                 };
+                 if i + 1 >= len(args) {
+-                    return (args, err_syntax(out));
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
++                };
++                let (ok, sec) = parse_i64_full(&args[i + 1]);
++                if ok != true || sec <= 0 {
++                    o = err_invalid_expire_set(o);
++                    bad = true;
++                    break;
+                 };
+-                let (ok2, ms) = parse_i64_full(&args[i + 1]);
+-                if ok2 != true || ms <= 0 {
+-                    return (args, err_invalid_expire_set(out));
++                if sec > 9223372036854775807 / 1000 {
++                    deadline = 9223372036854775807;
++                } else {
++                    deadline = expire_deadline(now_ms, sec * 1000);
+                 };
+-                deadline = expire_deadline(now_ms, ms);
+                 i = i + 2;
+             } else {
+-                return (args, err_syntax(out));
++                if bytes_eq_lit_ci(&args[i], STR_PTR("PX"), STR_LEN("PX")) {
++                    if deadline != 0 {
++                        o = err_syntax(o);
++                        bad = true;
++                        break;
++                    };
++                    if i + 1 >= len(args) {
++                        o = err_syntax(o);
++                        bad = true;
++                        break;
++                    };
++                    let (ok2, ms) = parse_i64_full(&args[i + 1]);
++                    if ok2 != true || ms <= 0 {
++                        o = err_invalid_expire_set(o);
++                        bad = true;
++                        break;
++                    };
++                    deadline = expire_deadline(now_ms, ms);
++                    i = i + 2;
++                } else {
++                    o = err_syntax(o);
++                    bad = true;
++                    break;
++                };
+             };
++        }
++        if bad != true {
++            let hash: u64 = bytes_hash(&args[1]);
++            let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
++            let val = args.remove(2);
++            let slot: u64 = 0;
++            if idx >= 0 {
++                slot = idx as u64;
++                entry_reset(s, slot, KIND_STRING);
++            } else {
++                let key = args.remove(1);
++                slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead) as u64;
++            };
++            s.entries[slot].sval = val;
++            s.entries[slot].expire_ms = deadline;
++            o = resp_simple(o, STR_PTR("OK"), STR_LEN("OK"));
+         };
+-    }
+-    let hash: u64 = bytes_hash(&args[1]);
+-    let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
+-    let val = args.remove(2);
+-    let slot: u64 = 0;
+-    if idx >= 0 {
+-        slot = idx as u64;
+-        entry_reset(s, slot, KIND_STRING);
+-    } else {
+-        let key = args.remove(1);
+-        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead) as u64;
+     };
+-    s.entries[slot].sval = val;
+-    s.entries[slot].expire_ms = deadline;
+-    return (args, resp_simple(out, STR_PTR("OK"), STR_LEN("OK")));
++    return (args, o);
+ }
+ 
+ fn cmd_get(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+-- 
+2.43.0
+

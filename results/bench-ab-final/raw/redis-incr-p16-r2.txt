@@ -1,0 +1,46 @@
+ INCR: rps=0.0 (overall: 0.0) avg_msec=-nan (overall: -nan)                                                           ====== INCR ======
+  100000 requests completed in 0.12 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  host configuration "save": 
+  host configuration "appendonly": no
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.343 milliseconds (cumulative count 16)
+50.000% <= 0.823 milliseconds (cumulative count 51552)
+75.000% <= 0.943 milliseconds (cumulative count 75456)
+87.500% <= 1.039 milliseconds (cumulative count 88224)
+93.750% <= 1.087 milliseconds (cumulative count 93904)
+96.875% <= 1.119 milliseconds (cumulative count 96960)
+98.438% <= 1.159 milliseconds (cumulative count 98512)
+99.219% <= 1.199 milliseconds (cumulative count 99280)
+99.609% <= 1.239 milliseconds (cumulative count 99680)
+99.805% <= 1.263 milliseconds (cumulative count 99856)
+99.902% <= 1.279 milliseconds (cumulative count 99936)
+99.951% <= 1.287 milliseconds (cumulative count 99952)
+99.976% <= 1.311 milliseconds (cumulative count 99984)
+99.988% <= 1.351 milliseconds (cumulative count 100000)
+100.000% <= 1.351 milliseconds (cumulative count 100000)
+
+Cumulative distribution of latencies:
+0.000% <= 0.103 milliseconds (cumulative count 0)
+0.304% <= 0.407 milliseconds (cumulative count 304)
+1.344% <= 0.503 milliseconds (cumulative count 1344)
+2.784% <= 0.607 milliseconds (cumulative count 2784)
+25.392% <= 0.703 milliseconds (cumulative count 25392)
+48.144% <= 0.807 milliseconds (cumulative count 48144)
+68.512% <= 0.903 milliseconds (cumulative count 68512)
+84.144% <= 1.007 milliseconds (cumulative count 84144)
+95.792% <= 1.103 milliseconds (cumulative count 95792)
+99.376% <= 1.207 milliseconds (cumulative count 99376)
+99.968% <= 1.303 milliseconds (cumulative count 99968)
+100.000% <= 1.407 milliseconds (cumulative count 100000)
+
+Summary:
+  throughput summary: 840336.12 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        0.831     0.336     0.823     1.103     1.191     1.351
+

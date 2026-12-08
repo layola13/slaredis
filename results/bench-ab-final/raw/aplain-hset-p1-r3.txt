@@ -1,0 +1,59 @@
+WARNING: Could not fetch server CONFIG
+ HSET: rps=0.0 (overall: 0.0) avg_msec=-nan (overall: -nan)                                                           HSET: rps=97484.0 (overall: 97095.6) avg_msec=0.397 (overall: 0.397)                                                                     HSET: rps=99832.0 (overall: 98461.1) avg_msec=0.396 (overall: 0.396)                                                                     HSET: rps=94039.8 (overall: 96985.4) avg_msec=0.414 (overall: 0.402)                                                                     HSET: rps=87600.0 (overall: 94643.7) avg_msec=0.487 (overall: 0.422)                                                                     ====== HSET ======
+  100000 requests completed in 1.09 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.079 milliseconds (cumulative count 3)
+50.000% <= 0.391 milliseconds (cumulative count 50585)
+75.000% <= 0.535 milliseconds (cumulative count 75499)
+87.500% <= 0.679 milliseconds (cumulative count 87798)
+93.750% <= 0.775 milliseconds (cumulative count 93944)
+96.875% <= 0.879 milliseconds (cumulative count 96884)
+98.438% <= 0.999 milliseconds (cumulative count 98468)
+99.219% <= 1.143 milliseconds (cumulative count 99225)
+99.609% <= 1.271 milliseconds (cumulative count 99623)
+99.805% <= 1.383 milliseconds (cumulative count 99811)
+99.902% <= 1.551 milliseconds (cumulative count 99905)
+99.951% <= 1.679 milliseconds (cumulative count 99953)
+99.976% <= 1.823 milliseconds (cumulative count 99976)
+99.988% <= 2.047 milliseconds (cumulative count 99989)
+99.994% <= 2.071 milliseconds (cumulative count 99994)
+99.997% <= 2.103 milliseconds (cumulative count 99998)
+99.998% <= 2.159 milliseconds (cumulative count 99999)
+99.999% <= 2.319 milliseconds (cumulative count 100000)
+100.000% <= 2.319 milliseconds (cumulative count 100000)
+
+Cumulative distribution of latencies:
+0.071% <= 0.103 milliseconds (cumulative count 71)
+4.666% <= 0.207 milliseconds (cumulative count 4666)
+24.707% <= 0.303 milliseconds (cumulative count 24707)
+54.066% <= 0.407 milliseconds (cumulative count 54066)
+71.818% <= 0.503 milliseconds (cumulative count 71818)
+81.954% <= 0.607 milliseconds (cumulative count 81954)
+89.886% <= 0.703 milliseconds (cumulative count 89886)
+95.076% <= 0.807 milliseconds (cumulative count 95076)
+97.252% <= 0.903 milliseconds (cumulative count 97252)
+98.530% <= 1.007 milliseconds (cumulative count 98530)
+99.051% <= 1.103 milliseconds (cumulative count 99051)
+99.393% <= 1.207 milliseconds (cumulative count 99393)
+99.700% <= 1.303 milliseconds (cumulative count 99700)
+99.842% <= 1.407 milliseconds (cumulative count 99842)
+99.891% <= 1.503 milliseconds (cumulative count 99891)
+99.929% <= 1.607 milliseconds (cumulative count 99929)
+99.958% <= 1.703 milliseconds (cumulative count 99958)
+99.974% <= 1.807 milliseconds (cumulative count 99974)
+99.978% <= 1.903 milliseconds (cumulative count 99978)
+99.984% <= 2.007 milliseconds (cumulative count 99984)
+99.998% <= 2.103 milliseconds (cumulative count 99998)
+100.000% <= 3.103 milliseconds (cumulative count 100000)
+
+Summary:
+  throughput summary: 92165.90 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        0.440     0.072     0.391     0.807     1.095     2.319
+

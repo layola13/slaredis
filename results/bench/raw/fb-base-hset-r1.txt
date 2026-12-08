@@ -1,0 +1,49 @@
+ 
+HSET: rps=0.0 (overall: 0.0) avg_msec=-nan (overall: -nan)
+                                                           
+====== HSET ======
+  20000 requests completed in 0.09 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.839 milliseconds (cumulative count 16)
+50.000% <= 3.223 milliseconds (cumulative count 10064)
+75.000% <= 3.415 milliseconds (cumulative count 15056)
+87.500% <= 3.855 milliseconds (cumulative count 17504)
+93.750% <= 4.175 milliseconds (cumulative count 18800)
+96.875% <= 10.047 milliseconds (cumulative count 19376)
+98.438% <= 10.239 milliseconds (cumulative count 19712)
+99.219% <= 10.351 milliseconds (cumulative count 19872)
+99.609% <= 10.391 milliseconds (cumulative count 19952)
+99.805% <= 10.399 milliseconds (cumulative count 19968)
+99.902% <= 10.407 milliseconds (cumulative count 19984)
+99.951% <= 10.415 milliseconds (cumulative count 20000)
+100.000% <= 10.415 milliseconds (cumulative count 20000)
+
+Cumulative distribution of latencies:
+0.000% <= 0.103 milliseconds (cumulative count 0)
+0.880% <= 0.903 milliseconds (cumulative count 176)
+0.960% <= 1.007 milliseconds (cumulative count 192)
+1.200% <= 1.103 milliseconds (cumulative count 240)
+1.920% <= 1.207 milliseconds (cumulative count 384)
+2.320% <= 1.303 milliseconds (cumulative count 464)
+2.640% <= 1.407 milliseconds (cumulative count 528)
+2.880% <= 1.607 milliseconds (cumulative count 576)
+36.240% <= 3.103 milliseconds (cumulative count 7248)
+91.680% <= 4.103 milliseconds (cumulative count 18336)
+95.600% <= 5.103 milliseconds (cumulative count 19120)
+95.920% <= 6.103 milliseconds (cumulative count 19184)
+96.000% <= 7.103 milliseconds (cumulative count 19200)
+96.960% <= 10.103 milliseconds (cumulative count 19392)
+100.000% <= 11.103 milliseconds (cumulative count 20000)
+
+Summary:
+  throughput summary: 224719.09 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        3.476     0.832     3.223     4.263    10.319    10.415
+
+WARNING: Could not fetch server CONFIG

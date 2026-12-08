@@ -1,0 +1,48 @@
+ LPUSH: rps=0.0 (overall: -nan) avg_msec=-nan (overall: -nan)                                                             ====== LPUSH ======
+  10000 requests completed in 0.10 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  host configuration "save": 
+  host configuration "appendonly": no
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.079 milliseconds (cumulative count 1)
+50.000% <= 0.279 milliseconds (cumulative count 5428)
+75.000% <= 0.319 milliseconds (cumulative count 7613)
+87.500% <= 0.439 milliseconds (cumulative count 8760)
+93.750% <= 0.591 milliseconds (cumulative count 9412)
+96.875% <= 0.663 milliseconds (cumulative count 9706)
+98.438% <= 0.751 milliseconds (cumulative count 9850)
+99.219% <= 0.815 milliseconds (cumulative count 9925)
+99.609% <= 0.863 milliseconds (cumulative count 9963)
+99.805% <= 0.983 milliseconds (cumulative count 9981)
+99.902% <= 1.111 milliseconds (cumulative count 9992)
+99.951% <= 1.159 milliseconds (cumulative count 9996)
+99.976% <= 1.223 milliseconds (cumulative count 9998)
+99.988% <= 1.239 milliseconds (cumulative count 9999)
+99.994% <= 1.303 milliseconds (cumulative count 10000)
+100.000% <= 1.303 milliseconds (cumulative count 10000)
+
+Cumulative distribution of latencies:
+0.040% <= 0.103 milliseconds (cumulative count 4)
+29.570% <= 0.207 milliseconds (cumulative count 2957)
+69.960% <= 0.303 milliseconds (cumulative count 6996)
+85.810% <= 0.407 milliseconds (cumulative count 8581)
+90.770% <= 0.503 milliseconds (cumulative count 9077)
+94.970% <= 0.607 milliseconds (cumulative count 9497)
+97.840% <= 0.703 milliseconds (cumulative count 9784)
+99.150% <= 0.807 milliseconds (cumulative count 9915)
+99.720% <= 0.903 milliseconds (cumulative count 9972)
+99.830% <= 1.007 milliseconds (cumulative count 9983)
+99.900% <= 1.103 milliseconds (cumulative count 9990)
+99.970% <= 1.207 milliseconds (cumulative count 9997)
+100.000% <= 1.303 milliseconds (cumulative count 10000)
+
+Summary:
+  throughput summary: 98039.22 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        0.295     0.072     0.279     0.615     0.799     1.303
+

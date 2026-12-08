@@ -1,0 +1,360 @@
+From 2ec52f2121fc11a5ba1f3695a67c699e429bd9b0 Mon Sep 17 00:00:00 2001
+From: Hark <hark@hark.local>
+Date: Tue, 8 Dec 2026 09:42:52 +0000
+Subject: [PATCH 2/7] D2: remove per-command reply-buffer clones (hoist outbuf
+ per pass; single-tail writer shape)
+
+Measured on the first cut: binding inbuf/outbuf out of conns[i] lowers
+to EXPAND VEC_CLONE (whole buffer) and a by-value move of `out` inside a
+non-tail branch also clones it (probes/hark_p2..p4). The first cut was
+0.81x of base at P=16 for that reason. This commit borrows inbuf in place,
+takes outbuf once per exec pass, and rewrites the view commands so every
+branch reassigns `out` and returns once. conn_exec_all VEC_CLONE sites:
+12 -> 2; vcmd_* : 3 -> 0.
+---
+ src/server.sla |  65 ++++++++++++-----------
+ src/view.sla   | 136 +++++++++++++++++++++++++++++++------------------
+ 2 files changed, 119 insertions(+), 82 deletions(-)
+
+diff --git a/src/server.sla b/src/server.sla
+index ea99764..562317d 100644
+--- a/src/server.sla
++++ b/src/server.sla
+@@ -192,20 +192,27 @@ fn conn_read(conns: &Vec<Conn>, i: u64) -> (bool, bool) {
+ // the AOF before their replies are flushed).
+ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthConfig, aof: &AofState) -> bool {
+     let ran: bool = false;
++    // Hark D2: the reply buffer is taken out of the connection ONCE
++    // per exec pass and threaded as a local (`pob = writer(pob, ..)`).
++    // Every `let ob = conns[i].outbuf` lowers to a full VEC_CLONE in
++    // this toolchain (D3 finding), so the per-command take/put-back
++    // copied the whole pending reply buffer once per command.
++    let pob = conns[i].outbuf;
+     while conns[i].inoff < len(conns[i].inbuf) {
+         // Hark D2: multibulk commands are parsed into offset views
+         // (view.sla). The hot subset executes on the views; every
+         // other command is materialized into the classic owned args
+         // and runs the unchanged path below. Inline commands keep
+-        // resp_parse. inbuf is moved out for the view block and put
+-        // back before anything else touches it.
++        // resp_parse. inbuf is only ever borrowed in place here:
++        // binding it with `let x = conns[i].inbuf` lowers to a full
++        // VEC_CLONE in this toolchain (D3), which cost the first cut
++        // of this prototype ~19% at P=16.
+         let pr = parse_result(PARSE_INCOMPLETE, 0);
+         if conns[i].inbuf[conns[i].inoff] == 42 {
+             let vstart: u64 = conns[i].inoff;
+-            let vib = conns[i].inbuf;
+-            let vp = view_parse(&vib, vstart);
++            let vp = view_parse(&conns[i].inbuf, vstart);
+             if vp.state == PARSE_OK {
+-                let vcmd: u64 = view_classify(&vib, &vp.refs);
++                let vcmd: u64 = view_classify(&conns[i].inbuf, &vp.refs);
+                 let fast: bool = vcmd != VCMD_NONE;
+                 if auth.required {
+                     if conns[i].authed != true {
+@@ -218,31 +225,28 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                     };
+                 };
+                 if fast {
+-                    let vob = conns[i].outbuf;
+-                    let vbefore: u64 = len(vob);
+-                    let vob2 = view_exec(s, vcmd, &vib, &vp.refs, now_ms, vob);
+-                    let vgrew: bool = len(vob2) > vbefore;
++                    let vbefore: u64 = len(pob);
++                    pob = view_exec(s, vcmd, &conns[i].inbuf, &vp.refs, now_ms, pob);
++                    let vgrew: bool = len(pob) > vbefore;
+                     let vok: bool = false;
+                     if vgrew {
+-                        vok = vob2[vbefore] != 45;
++                        vok = pob[vbefore] != 45;
+                     };
+-                    conns[i].outbuf = vob2;
+                     if aof.enabled {
+                         if vcmd != VCMD_GET {
+                             if vok {
+-                                aof.pending.push(view_journal_record(&vib, vstart, &vp, now_ms));
++                                aof.pending.push(view_journal_record(&conns[i].inbuf, vstart, &vp, now_ms));
+                             };
+                         };
+                     };
+                     pr = parse_result(PARSE_VIEW_DONE, vp.consumed);
+                 } else {
+                     pr = parse_result(PARSE_OK, vp.consumed);
+-                    pr.args = view_materialize(&vib, &vp.refs);
++                    pr.args = view_materialize(&conns[i].inbuf, &vp.refs);
+                 };
+             } else {
+                 pr = parse_result(vp.state, vp.consumed);
+             };
+-            conns[i].inbuf = vib;
+         } else {
+             pr = resp_parse(&conns[i].inbuf, conns[i].inoff);
+         };
+@@ -250,8 +254,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+             break;
+         };
+         if pr.state == PARSE_ERROR {
+-            let ob_err = conns[i].outbuf;
+-            conns[i].outbuf = resp_error(ob_err, STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
++            pob = resp_error(pob, STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
+             conns[i].close_after_flush = true;
+             conns[i].inoff = len(conns[i].inbuf);
+             break;
+@@ -264,30 +267,27 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+             // value-threaded reply buffer: move the field out, run
+             // the command, assign the buffer back (probe S6 shape)
+             if auth_gate_allows(auth, conns[i].authed, &pr.args) != true {
+-                let ob = conns[i].outbuf;
+-                conns[i].outbuf = resp_error(ob, STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
++                pob = resp_error(pob, STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
+                 ran = true;
+             } else {
+                 if auth_is_auth_command(&pr.args) {
+-                    let ob2 = conns[i].outbuf;
+-                    conns[i].outbuf = cmd_auth(auth, &pr.args, ob2);
++                    pob = cmd_auth(auth, &pr.args, pob);
+                     if auth_attempt_succeeds(auth, &pr.args) {
+                         conns[i].authed = true;
+                     };
+                     ran = true;
+                 } else {
+                     if aof_is_rewrite_command(&pr.args) {
+-                        let ob4 = conns[i].outbuf;
+                         if len(pr.args) != 1 {
+-                            conns[i].outbuf = err_arity(ob4, STR_PTR("bgrewriteaof"), STR_LEN("bgrewriteaof"));
++                            pob = err_arity(pob, STR_PTR("bgrewriteaof"), STR_LEN("bgrewriteaof"));
+                         } else {
+                             if aof.enabled != true {
+-                                conns[i].outbuf = resp_error(ob4, STR_PTR("ERR BGREWRITEAOF requires AOF persistence to be enabled"), STR_LEN("ERR BGREWRITEAOF requires AOF persistence to be enabled"));
++                                pob = resp_error(pob, STR_PTR("ERR BGREWRITEAOF requires AOF persistence to be enabled"), STR_LEN("ERR BGREWRITEAOF requires AOF persistence to be enabled"));
+                             } else {
+                                 if aof_rewrite(aof, s, now_ms) {
+-                                    conns[i].outbuf = resp_simple(ob4, STR_PTR("AOF rewrite completed"), STR_LEN("AOF rewrite completed"));
++                                    pob = resp_simple(pob, STR_PTR("AOF rewrite completed"), STR_LEN("AOF rewrite completed"));
+                                 } else {
+-                                    conns[i].outbuf = resp_error(ob4, STR_PTR("ERR AOF rewrite failed"), STR_LEN("ERR AOF rewrite failed"));
++                                    pob = resp_error(pob, STR_PTR("ERR AOF rewrite failed"), STR_LEN("ERR AOF rewrite failed"));
+                                 };
+                             };
+                         };
+@@ -307,12 +307,10 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                             is_write = journal_is_write(&pr.args);
+                         };
+                         if is_write && aof.broken {
+-                            let ob5 = conns[i].outbuf;
+-                            conns[i].outbuf = resp_error(ob5, STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused"));
++                            pob = resp_error(pob, STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused"));
+                             ran = true;
+                         } else {
+-                            let ob6 = conns[i].outbuf;
+-                            let before: u64 = len(ob6);
++                            let before: u64 = len(pob);
+                             // The AOF record is serialized BEFORE
+                             // dispatch (knife2): the owned-args
+                             // dispatch may move argument buffers
+@@ -326,12 +324,12 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+                                 rec_pre = journal_record(&pr.args, now_ms);
+                             };
+                             let args_mv = pr.args;
+-                            let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, ob6);
+-                            conns[i].outbuf = ob7;
++                            let (args_back, ob7) = exec_command_move(s, args_mv, now_ms, pob);
++                            pob = ob7;
+                             ran = true;
+                             if is_write {
+-                                if len(conns[i].outbuf) > before {
+-                                    if conns[i].outbuf[before] != 45 {
++                                if len(pob) > before {
++                                    if pob[before] != 45 {
+                                         aof.pending.push(rec_pre);
+                                     };
+                                 };
+@@ -342,6 +340,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
+             };
+         };
+     }
++    conns[i].outbuf = pob;
+     // One flush for the whole exec pass (F-perf-4): the staged
+     // records reach the file here, still before this
+     // connection's replies are flushed by the caller (the AOF
+diff --git a/src/view.sla b/src/view.sla
+index 8b00268..68755e9 100644
+--- a/src/view.sla
++++ b/src/view.sla
+@@ -307,20 +307,30 @@ fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u6
+ 
+ // ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
+ 
++// Shape rule (D3, probes/hark_p2.sla / hark_p3.sla): a by-value
++// move of the `out` parameter inside a branch that is not the
++// function's single tail lowers to a full VEC_CLONE of the reply
++// buffer. Every writer below therefore reassigns `out` in place
++// (`out = writer(out, ..)`) on each branch and returns it once.
++
+ fn vcmd_get(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     if view_nargs(refs) != 2 {
+-        return err_arity(out, STR_PTR("get"), STR_LEN("get"));
+-    };
+-    let ko: u64 = view_off(refs, 1);
+-    let kl: u64 = view_len(refs, 1);
+-    let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl), now_ms);
+-    if idx < 0 {
+-        return resp_nil(out);
+-    };
+-    if s.entries[idx as u64].kind != KIND_STRING {
+-        return err_wrongtype(out);
++        out = err_arity(out, STR_PTR("get"), STR_LEN("get"));
++    } else {
++        let ko: u64 = view_off(refs, 1);
++        let kl: u64 = view_len(refs, 1);
++        let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl), now_ms);
++        if idx < 0 {
++            out = resp_nil(out);
++        } else {
++            if s.entries[idx as u64].kind != KIND_STRING {
++                out = err_wrongtype(out);
++            } else {
++                out = resp_bulk(out, &s.entries[idx as u64].sval);
++            };
++        };
+     };
+-    return resp_bulk(out, &s.entries[idx as u64].sval);
++    return out;
+ }
+ 
+ // SET key value (exactly three arguments; classify guarantees it).
+@@ -343,64 +353,92 @@ fn vcmd_set(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>
+     return resp_simple(out, STR_PTR("OK"), STR_LEN("OK"));
+ }
+ 
++// Error codes for vcmd_incr_by's single-exit reply.
++const VERR_NONE: u64 = 0;
++const VERR_WRONGTYPE: u64 = 1;
++const VERR_NOT_INT: u64 = 2;
++const VERR_OVERFLOW: u64 = 3;
++
+ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, refs: &Vec<u64>, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     let ko: u64 = view_off(refs, 1);
+     let kl: u64 = view_len(refs, 1);
+     let hash: u64 = view_hash(buf, ko, kl);
+     let (idx0, dead0) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++    let verr: u64 = VERR_NONE;
++    let cur: i64 = 0;
+     if idx0 >= 0 {
+         if s.entries[idx0 as u64].kind != KIND_STRING {
+-            return err_wrongtype(out);
++            verr = VERR_WRONGTYPE;
++        } else {
++            let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
++            if ok != true {
++                verr = VERR_NOT_INT;
++            } else {
++                cur = v;
++            };
+         };
+     };
+-    let cur: i64 = 0;
+-    if idx0 >= 0 {
+-        let (ok, v) = parse_i64_full(&s.entries[idx0 as u64].sval);
+-        if ok != true {
+-            return err_not_int(out);
++    if verr == VERR_NONE {
++        if delta > 0 {
++            if cur == 9223372036854775807 {
++                verr = VERR_OVERFLOW;
++            };
++        } else {
++            if cur == 0 - 9223372036854775807 - 1 {
++                verr = VERR_OVERFLOW;
++            };
+         };
+-        cur = v;
+     };
+-    if delta > 0 {
+-        if cur == 9223372036854775807 {
+-            return err_overflow(out);
+-        };
++    if verr == VERR_WRONGTYPE {
++        out = err_wrongtype(out);
+     } else {
+-        if cur == 0 - 9223372036854775807 - 1 {
+-            return err_overflow(out);
++        if verr == VERR_NOT_INT {
++            out = err_not_int(out);
++        } else {
++            if verr == VERR_OVERFLOW {
++                out = err_overflow(out);
++            } else {
++                let nv: i64 = cur + delta;
++                let slot: u64 = 0;
++                if idx0 >= 0 {
++                    slot = idx0 as u64;
++                } else {
++                    let key: Vec<u8> = view_copy(buf, ko, kl);
++                    slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
++                };
++                let text: Vec<u8> = Vec::new();
++                let text2 = append_i64(text, nv);
++                s.entries[slot].sval = text2;
++                out = resp_int(out, nv);
++            };
+         };
+     };
+-    let nv: i64 = cur + delta;
+-    let slot: u64 = 0;
+-    if idx0 >= 0 {
+-        slot = idx0 as u64;
+-    } else {
+-        let key: Vec<u8> = view_copy(buf, ko, kl);
+-        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
+-    };
+-    let text: Vec<u8> = Vec::new();
+-    let text2 = append_i64(text, nv);
+-    s.entries[slot].sval = text2;
+-    return resp_int(out, nv);
++    return out;
+ }
+ 
+ fn view_exec(s: &Store, cmd: u64, buf: &Vec<u8>, refs: &Vec<u64>, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     if cmd == VCMD_GET {
+-        return vcmd_get(s, buf, refs, now_ms, out);
+-    };
+-    if cmd == VCMD_SET {
+-        return vcmd_set(s, buf, refs, now_ms, out);
+-    };
+-    if view_nargs(refs) != 2 {
+-        if cmd == VCMD_INCR {
+-            return err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
++        out = vcmd_get(s, buf, refs, now_ms, out);
++    } else {
++        if cmd == VCMD_SET {
++            out = vcmd_set(s, buf, refs, now_ms, out);
++        } else {
++            let delta: i64 = 1;
++            if cmd == VCMD_DECR {
++                delta = 0 - 1;
++            };
++            if view_nargs(refs) != 2 {
++                if cmd == VCMD_INCR {
++                    out = err_arity(out, STR_PTR("incr"), STR_LEN("incr"));
++                } else {
++                    out = err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
++                };
++            } else {
++                out = vcmd_incr_by(s, buf, refs, delta, now_ms, out);
++            };
+         };
+-        return err_arity(out, STR_PTR("decr"), STR_LEN("decr"));
+-    };
+-    if cmd == VCMD_INCR {
+-        return vcmd_incr_by(s, buf, refs, 1, now_ms, out);
+     };
+-    return vcmd_incr_by(s, buf, refs, 0 - 1, now_ms, out);
++    return out;
+ }
+ 
+ // D1 raw-bytes journal record for a view-path write: the command's
+-- 
+2.43.0
+

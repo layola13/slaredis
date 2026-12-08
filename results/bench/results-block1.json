@@ -1,0 +1,1202 @@
+[
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 0,
+  "target": "redis",
+  "rps": 94876.66,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7296
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 0,
+  "target": "base",
+  "rps": 93545.37,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85044
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix",
+  "rps": 105485.23,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 81516
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 86956.52,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85924
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 91491.3,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 69216
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 1,
+  "target": "base",
+  "rps": 98619.32,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 83956
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix",
+  "rps": 102459.02,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 82432
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 88888.89,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 83772
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 95419.85,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 69896
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 1,
+  "target": "redis",
+  "rps": 89847.26,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7304
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix",
+  "rps": 97370.98,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 80892
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 90252.7,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85028
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 86430.43,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 69700
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 2,
+  "target": "redis",
+  "rps": 105820.11,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7316
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 2,
+  "target": "base",
+  "rps": 94966.77,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 88748
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 87032.2,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 87708
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 93808.63,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 70648
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 3,
+  "target": "redis",
+  "rps": 90826.52,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7304
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 3,
+  "target": "base",
+  "rps": 95328.88,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 84788
+ },
+ {
+  "cmd": "set",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix",
+  "rps": 101832.99,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 81784
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 0,
+  "target": "redis",
+  "rps": 980392.19,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7376
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 0,
+  "target": "base",
+  "rps": 432900.41,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 62148
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix",
+  "rps": 564971.75,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 58788
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 309597.5,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76600
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 462962.94,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59328
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 1,
+  "target": "base",
+  "rps": 471698.12,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 62308
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix",
+  "rps": 555555.56,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 58744
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 313479.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76592
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 357142.84,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59372
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 1,
+  "target": "redis",
+  "rps": 1030927.81,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7360
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix",
+  "rps": 510204.09,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 58804
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 306748.47,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76536
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 425531.91,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59372
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 2,
+  "target": "redis",
+  "rps": 1041666.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7328
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 2,
+  "target": "base",
+  "rps": 414937.75,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 62164
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 303951.38,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76584
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 374531.84,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59444
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 3,
+  "target": "redis",
+  "rps": 1010101.0,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7340
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 3,
+  "target": "base",
+  "rps": 448430.47,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 62136
+ },
+ {
+  "cmd": "set",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix",
+  "rps": 552486.19,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 58848
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 0,
+  "target": "redis",
+  "rps": 88809.95,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7336
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 0,
+  "target": "base",
+  "rps": 93545.37,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 82060
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix",
+  "rps": 99304.87,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 77312
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 98911.96,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 81896
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 103519.66,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76384
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 1,
+  "target": "base",
+  "rps": 97560.98,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 88864
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix",
+  "rps": 100100.1,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 77908
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 104166.67,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 83980
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 98911.96,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 74784
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 1,
+  "target": "redis",
+  "rps": 92850.51,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7316
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix",
+  "rps": 96993.21,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 73300
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 100806.45,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85624
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 102249.49,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 74536
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 2,
+  "target": "redis",
+  "rps": 92336.11,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7324
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 2,
+  "target": "base",
+  "rps": 105596.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 83908
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 95602.3,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 87116
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 92336.11,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 73220
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 3,
+  "target": "redis",
+  "rps": 93720.71,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7328
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 3,
+  "target": "base",
+  "rps": 105263.16,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 86920
+ },
+ {
+  "cmd": "get",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix",
+  "rps": 92250.92,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 84412
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 0,
+  "target": "redis",
+  "rps": 1234567.88,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7352
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 0,
+  "target": "base",
+  "rps": 552486.19,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59160
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix",
+  "rps": 735294.06,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46336
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 518134.72,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59512
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 751879.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46636
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 1,
+  "target": "base",
+  "rps": 502512.56,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59164
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix",
+  "rps": 729927.06,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46380
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 515463.91,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59684
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 714285.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46660
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 1,
+  "target": "redis",
+  "rps": 1265822.75,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7340
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix",
+  "rps": 793650.75,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46380
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 523560.22,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59552
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 680272.12,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46604
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 2,
+  "target": "redis",
+  "rps": 1234567.88,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7328
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 2,
+  "target": "base",
+  "rps": 543478.25,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59176
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 450450.44,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59536
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 704225.31,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46524
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 3,
+  "target": "redis",
+  "rps": 1162790.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7344
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 3,
+  "target": "base",
+  "rps": 526315.81,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 59196
+ },
+ {
+  "cmd": "get",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix",
+  "rps": 699300.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 46236
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 0,
+  "target": "redis",
+  "rps": 89928.05,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7352
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 0,
+  "target": "base",
+  "rps": 98911.96,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 91628
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix",
+  "rps": 96993.21,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 78576
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 86430.43,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 86352
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 91996.32,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 68888
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 1,
+  "target": "base",
+  "rps": 90171.33,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 91512
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix",
+  "rps": 94696.97,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85912
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 91157.7,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85668
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 90497.73,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 70632
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 1,
+  "target": "redis",
+  "rps": 91911.76,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7340
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix",
+  "rps": 107874.87,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 77916
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 96246.39,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85284
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 93196.65,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 67528
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 2,
+  "target": "redis",
+  "rps": 98039.22,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7340
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 2,
+  "target": "base",
+  "rps": 105596.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 86696
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 80906.16,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 85640
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 94607.38,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 67816
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 3,
+  "target": "redis",
+  "rps": 93984.96,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7340
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 3,
+  "target": "base",
+  "rps": 94607.38,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 89860
+ },
+ {
+  "cmd": "incr",
+  "pipe": 1,
+  "round": 3,
+  "target": "fix",
+  "rps": 97465.88,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 78360
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 0,
+  "target": "redis",
+  "rps": 1020408.19,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7368
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 0,
+  "target": "base",
+  "rps": 452488.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 65492
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix",
+  "rps": 595238.12,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 55736
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 0,
+  "target": "base_aof",
+  "rps": 334448.16,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76608
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 0,
+  "target": "fix_aof",
+  "rps": 362318.84,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 56212
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 1,
+  "target": "base",
+  "rps": 465116.28,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 65452
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix",
+  "rps": 632911.38,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 55744
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 1,
+  "target": "base_aof",
+  "rps": 327868.84,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76692
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 1,
+  "target": "fix_aof",
+  "rps": 438596.5,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 56288
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 1,
+  "target": "redis",
+  "rps": 1052631.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7360
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix",
+  "rps": 574712.69,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 55736
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 2,
+  "target": "base_aof",
+  "rps": 337837.84,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76824
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 2,
+  "target": "fix_aof",
+  "rps": 450450.44,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 56288
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 2,
+  "target": "redis",
+  "rps": 1162790.62,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7360
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 2,
+  "target": "base",
+  "rps": 456621.0,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 65368
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 3,
+  "target": "base_aof",
+  "rps": 251256.28,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 76688
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix_aof",
+  "rps": 444444.47,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 56452
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 3,
+  "target": "redis",
+  "rps": 1020408.19,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 7364
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 3,
+  "target": "base",
+  "rps": 442477.88,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 65448
+ },
+ {
+  "cmd": "incr",
+  "pipe": 16,
+  "round": 3,
+  "target": "fix",
+  "rps": 571428.56,
+  "p50": null,
+  "p99": null,
+  "rss_kb": 55684
+ }
+]

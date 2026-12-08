@@ -1,0 +1,48 @@
+ INCR: rps=0.0 (overall: -nan) avg_msec=-nan (overall: -nan)                                                            ====== INCR ======
+  100000 requests completed in 0.12 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  host configuration "save": 
+  host configuration "appendonly": no
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.191 milliseconds (cumulative count 16)
+50.000% <= 0.791 milliseconds (cumulative count 50368)
+75.000% <= 0.927 milliseconds (cumulative count 75904)
+87.500% <= 1.023 milliseconds (cumulative count 88064)
+93.750% <= 1.079 milliseconds (cumulative count 94112)
+96.875% <= 1.111 milliseconds (cumulative count 97040)
+98.438% <= 1.143 milliseconds (cumulative count 98480)
+99.219% <= 1.175 milliseconds (cumulative count 99248)
+99.609% <= 1.207 milliseconds (cumulative count 99648)
+99.805% <= 1.239 milliseconds (cumulative count 99840)
+99.902% <= 1.279 milliseconds (cumulative count 99904)
+99.951% <= 1.327 milliseconds (cumulative count 99952)
+99.976% <= 1.375 milliseconds (cumulative count 99984)
+99.988% <= 1.407 milliseconds (cumulative count 100000)
+100.000% <= 1.407 milliseconds (cumulative count 100000)
+
+Cumulative distribution of latencies:
+0.000% <= 0.103 milliseconds (cumulative count 0)
+0.048% <= 0.207 milliseconds (cumulative count 48)
+1.024% <= 0.303 milliseconds (cumulative count 1024)
+3.600% <= 0.407 milliseconds (cumulative count 3600)
+5.872% <= 0.503 milliseconds (cumulative count 5872)
+9.648% <= 0.607 milliseconds (cumulative count 9648)
+31.632% <= 0.703 milliseconds (cumulative count 31632)
+53.536% <= 0.807 milliseconds (cumulative count 53536)
+72.016% <= 0.903 milliseconds (cumulative count 72016)
+86.336% <= 1.007 milliseconds (cumulative count 86336)
+96.416% <= 1.103 milliseconds (cumulative count 96416)
+99.648% <= 1.207 milliseconds (cumulative count 99648)
+99.920% <= 1.303 milliseconds (cumulative count 99920)
+100.000% <= 1.407 milliseconds (cumulative count 100000)
+
+Summary:
+  throughput summary: 869565.19 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        0.797     0.184     0.791     1.087     1.167     1.407
+

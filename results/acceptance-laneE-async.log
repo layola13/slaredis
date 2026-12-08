@@ -1,0 +1,233 @@
+===== M0 resp_client (16399)
+ok   PING raw bytes
+ok   PING msg
+ok   PING lowercase
+ok   ECHO
+ok   SET
+ok   GET raw bytes
+ok   GET missing raw nil
+ok   TYPE string
+ok   TYPE none
+ok   EXISTS dup counts
+ok   DEL count
+ok   EXISTS after DEL
+ok   GET arity
+ok   unknown command
+ok   SET arity
+ok   INCR fresh
+ok   INCR again
+ok   DECR
+ok   INCR on 10
+ok   INCR on abc
+ok   INCR overflow
+ok   INCR on float text
+ok   INCR leading zeros rejected
+ok   INCR value
+ok   INCR preserves TTL
+ok   TTL missing = -2
+ok   TTL no-expire = -1
+ok   PERSIST no-expire = 0
+ok   EXPIRE set
+ok   TTL ~100
+ok   PTTL ~100000
+ok   PERSIST removes
+ok   TTL after PERSIST = -1
+ok   EXPIRE missing = 0
+ok   EXPIRE non-integer
+ok   EXPIRE 0 deletes
+ok   EXPIRE 0 gone
+ok   SET EX 0
+ok   SET EX abc
+ok   SET EX+PX conflict
+ok   SET bad option
+ok   SET overwrite clears TTL
+ok   SET EX 1
+ok   EX 1 alive immediately
+ok   EX 1 gone after 1.4s (lazy)
+ok   EX 1 type none after expiry
+ok   SET PX 400
+ok   PX alive immediately
+ok   PX gone after 0.7s
+ok   HSET two new
+ok   HSET one new one update
+ok   HGET updated
+ok   HGET missing field
+ok   HGETALL
+ok   HDEL count
+ok   TYPE hash
+ok   HSET odd args
+ok   HDEL rest
+ok   hash key deleted when emptied
+ok   HGETALL missing = empty array
+ok   RPUSH len
+ok   LPUSH len
+ok   LRANGE all
+ok   LRANGE negative
+ok   LRANGE out of range
+ok   LRANGE non-integer
+ok   LLEN
+ok   LPOP single
+ok   RPOP count
+ok   LPOP count 0 = empty array
+ok   LPOP negative count
+ok   LPOP missing = nil
+ok   RPOP single
+ok   LPOP last
+ok   list key deleted when emptied
+ok   TYPE after empty = none
+ok   SADD dup in one call
+ok   SADD one new
+ok   SISMEMBER yes
+ok   SISMEMBER no
+ok   SMEMBERS content
+ok   SREM count
+ok   TYPE set
+ok   SREM rest
+ok   set key deleted when emptied
+ok   SMEMBERS missing = empty array
+ok   ZADD three new
+ok   ZADD update not counted
+ok   ZSCORE updated
+ok   ZSCORE fraction format
+ok   ZSCORE missing member
+ok   ZRANGE order
+ok   ZRANGE withscores
+ok   ZADD tie member
+ok   ZRANGE tie lexicographic
+ok   ZADD bad score
+ok   ZADD bad score applied nothing (no x key)
+ok   ZADD bad score added no member
+ok   ZADD nan rejected
+ok   ZADD inf accepted
+ok   ZSCORE inf format
+ok   ZRANGE last is inf member
+ok   ZREM count
+ok   TYPE zset
+ok   ZRANGE bad option
+ok   ZADD extreme score
+ok   ZSCORE extreme round-trips
+ok   ZRANGE extreme order
+ok   WRONGTYPE: GET on list
+ok   WRONGTYPE: GET on hash
+ok   WRONGTYPE: INCR on set
+ok   WRONGTYPE: LPUSH on string
+ok   WRONGTYPE: LRANGE on zset
+ok   WRONGTYPE: LLEN on string
+ok   WRONGTYPE: HSET on list
+ok   WRONGTYPE: HGET on string
+ok   WRONGTYPE: HGETALL on set
+ok   WRONGTYPE: SADD on hash
+ok   WRONGTYPE: SMEMBERS on string
+ok   WRONGTYPE: SISMEMBER on list
+ok   WRONGTYPE: ZADD on set
+ok   WRONGTYPE: ZSCORE on string
+ok   WRONGTYPE: ZREM on hash
+ok   WRONGTYPE: LPOP on zset
+ok   WRONGTYPE raw bytes
+ok   inline PING
+ok   inline SET padded spaces
+ok   inline GET
+ok   fragmented multibulk completes
+ok   pipeline batch
+ok   protocol error reply
+ok   protocol error closes connection
+ok   PX key gone after window with traffic flowing
+ok   traffic flowed during sweep window
+ok   concurrent workers clean
+ok   shared INCR total = 4*250
+ok   private counters all 200
+----
+checks: 137, failures: 0
+ALL PASS
+===== M1 listpack_client (16399)
+ok   LP object missing key is nil
+ok   LP string encoding raw
+ok   LP list encoding linkedlist
+ok   LP object bad subcommand errors
+ok   LP object arity errors
+ok   LP small hash is listpack
+ok   LP small hash round-trip
+ok   LP stress hash stays listpack
+ok   LP stress values byte-exact
+ok   LP stress single read
+ok   LP stress string trap 007
+ok   LP packed replace value
+ok   LP packed replace keeps pack
+ok   LP packed replace shorter
+ok   LP packed hdel count
+ok   LP packed hdel round-trip
+ok   LP packed hdel to empty deletes key
+ok   LP packed emptied key type
+ok   LP hash at 128 still listpack
+ok   LP hash at 129 converts
+ok   LP hash contents intact after conversion
+ok   LP hash conversion is one-way
+ok   LP hash pre-size listpack
+ok   LP hash 65B value converts
+ok   LP hash big value exact
+ok   LP hash 65B field converts
+ok   LP small set is listpack
+ok   LP set round-trip
+ok   LP set sismember packed
+ok   LP set srem packed
+ok   LP set after srem
+ok   LP set at 128 still listpack
+ok   LP set at 129 converts
+ok   LP set contents intact after conversion
+ok   LP set 65B member converts
+ok   LP small zset is listpack
+ok   LP zset zrange order
+ok   LP zset zrange withscores
+ok   LP zset zscore
+ok   LP zset packed score update
+ok   LP zset order after update
+ok   LP zset zrem packed
+ok   LP zset after zrem
+ok   LP zset inf score
+ok   LP zset extreme score round-trips
+ok   LP zset at 128 still listpack
+ok   LP zset at 129 converts
+ok   LP zset contents intact after conversion
+ok   LP zset scores intact after conversion
+----
+checks: 49, failures: 0
+ALL PASS
+===== M1 auth_client nopass (16399)
+ok   AUTH nopass 1-arg form
+ok   AUTH nopass 2-arg form
+ok   AUTH nopass server still open
+----
+checks: 3, failures: 0
+ALL PASS
+===== M1 auth_client with password (16410)
+ok   AUTH gate PING raw
+ok   AUTH gate GET
+ok   AUTH gate SET
+ok   AUTH arity reaches handler
+ok   AUTH wrong password
+ok   AUTH unknown user
+ok   AUTH default user wrong pass
+ok   AUTH success raw
+ok   AUTH post-auth PING
+ok   AUTH post-auth data
+ok   AUTH too many args arity
+ok   AUTH gate is per-connection
+ok   AUTH default user form works
+----
+checks: 13, failures: 0
+ALL PASS
+===== M1 AOF suite
+== phase 1: write / rewrite / restart-replay (fsync=always)
+aof size before rewrite: 10177, after: 3222
+ok   AOF restart replay matches pre-kill dump byte-for-byte
+ok   AOF expired key absent after replay
+ok   AOF absolute expiry preserved
+ok   AOF post-rewrite appends replayed
+== phase 2: truncated tail tolerated
+ok   AOF truncated tail ignored, dataset intact
+== phase 3: corrupt mid-file record refuses startup (exit 69)
+ok   AOF corrupt file exits 69
+== phase 4: fsync=no write survives SIGKILL + restart
+ok   AOF fsync=no written data survives kill+restart
+AOF TESTS ALL PASS
+ACCEPTANCE ALL PASS

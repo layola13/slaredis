@@ -1,0 +1,56 @@
+WARNING: Could not fetch server CONFIG
+ INCR: rps=0.0 (overall: -nan) avg_msec=-nan (overall: -nan)                                                            INCR: rps=126103.6 (overall: 126103.6) avg_msec=0.321 (overall: 0.321)                                                                       INCR: rps=101136.0 (overall: 113644.7) avg_msec=0.365 (overall: 0.340)                                                                       INCR: rps=97860.0 (overall: 108390.1) avg_msec=0.365 (overall: 0.348)                                                                      ====== INCR ======
+  100000 requests completed in 0.94 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.055 milliseconds (cumulative count 1)
+50.000% <= 0.311 milliseconds (cumulative count 53481)
+75.000% <= 0.375 milliseconds (cumulative count 75365)
+87.500% <= 0.471 milliseconds (cumulative count 87971)
+93.750% <= 0.567 milliseconds (cumulative count 93885)
+96.875% <= 0.655 milliseconds (cumulative count 96921)
+98.438% <= 0.775 milliseconds (cumulative count 98443)
+99.219% <= 0.935 milliseconds (cumulative count 99239)
+99.609% <= 1.095 milliseconds (cumulative count 99619)
+99.805% <= 1.359 milliseconds (cumulative count 99806)
+99.902% <= 7.895 milliseconds (cumulative count 99906)
+99.951% <= 8.095 milliseconds (cumulative count 99952)
+99.976% <= 8.279 milliseconds (cumulative count 99976)
+99.988% <= 8.367 milliseconds (cumulative count 99988)
+99.994% <= 8.631 milliseconds (cumulative count 99994)
+99.997% <= 8.719 milliseconds (cumulative count 99997)
+99.998% <= 8.735 milliseconds (cumulative count 100000)
+100.000% <= 8.735 milliseconds (cumulative count 100000)
+
+Cumulative distribution of latencies:
+0.244% <= 0.103 milliseconds (cumulative count 244)
+10.315% <= 0.207 milliseconds (cumulative count 10315)
+49.301% <= 0.303 milliseconds (cumulative count 49301)
+81.061% <= 0.407 milliseconds (cumulative count 81061)
+90.335% <= 0.503 milliseconds (cumulative count 90335)
+95.436% <= 0.607 milliseconds (cumulative count 95436)
+97.758% <= 0.703 milliseconds (cumulative count 97758)
+98.661% <= 0.807 milliseconds (cumulative count 98661)
+99.111% <= 0.903 milliseconds (cumulative count 99111)
+99.485% <= 1.007 milliseconds (cumulative count 99485)
+99.627% <= 1.103 milliseconds (cumulative count 99627)
+99.703% <= 1.207 milliseconds (cumulative count 99703)
+99.774% <= 1.303 milliseconds (cumulative count 99774)
+99.819% <= 1.407 milliseconds (cumulative count 99819)
+99.823% <= 1.503 milliseconds (cumulative count 99823)
+99.838% <= 1.607 milliseconds (cumulative count 99838)
+99.848% <= 1.703 milliseconds (cumulative count 99848)
+99.850% <= 1.807 milliseconds (cumulative count 99850)
+99.952% <= 8.103 milliseconds (cumulative count 99952)
+100.000% <= 9.103 milliseconds (cumulative count 100000)
+
+Summary:
+  throughput summary: 105820.11 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        0.346     0.048     0.311     0.599     0.871     8.735
+

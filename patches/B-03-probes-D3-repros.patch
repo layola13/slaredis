@@ -1,0 +1,177 @@
+From a040a4390bdc84ef70b188ee6d40f0f2c6b1b956 Mon Sep 17 00:00:00 2001
+From: Hark <hark@hark.local>
+Date: Tue, 8 Dec 2026 09:42:52 +0000
+Subject: [PATCH 3/7] probes: D3 minimal repros (field move-out rejected on
+ plugin head; branch-move clones)
+
+---
+ probes/hark_p1.sla | 24 ++++++++++++++++++++++++
+ probes/hark_p2.sla | 45 +++++++++++++++++++++++++++++++++++++++++++++
+ probes/hark_p3.sla | 33 +++++++++++++++++++++++++++++++++
+ probes/hark_p4.sla | 31 +++++++++++++++++++++++++++++++
+ 4 files changed, 133 insertions(+)
+ create mode 100644 probes/hark_p1.sla
+ create mode 100644 probes/hark_p2.sla
+ create mode 100644 probes/hark_p3.sla
+ create mode 100644 probes/hark_p4.sla
+
+diff --git a/probes/hark_p1.sla b/probes/hark_p1.sla
+new file mode 100644
+index 0000000..6418dd4
+--- /dev/null
++++ b/probes/hark_p1.sla
+@@ -0,0 +1,24 @@
++@import "sa_std/vec.sa"
++struct C { b: Vec<u8>, n: u64, }
++struct S { es: Vec<C>, }
++fn f1(cs: &Vec<C>, i: u64) {
++    let ob = cs[i].b;
++    ob.push(1);
++    cs[i].b = ob;
++}
++fn f2(s: &S, e: u64) {
++    let old = s.es[e].b;
++    let fresh: Vec<u8> = Vec::new();
++    let src = old;
++    fresh.push(len(src) as u8);
++    s.es[e].b = fresh;
++}
++fn main() -> i32 {
++    let cs: Vec<C> = Vec::new();
++    cs.push(C { b: Vec::new(), n: 0 });
++    f1(&cs, 0);
++    let s = S { es: Vec::new() };
++    s.es.push(C { b: Vec::new(), n: 0 });
++    f2(&s, 0);
++    return len(cs[0].b) as i32;
++}
+diff --git a/probes/hark_p2.sla b/probes/hark_p2.sla
+new file mode 100644
+index 0000000..3636c85
+--- /dev/null
++++ b/probes/hark_p2.sla
+@@ -0,0 +1,45 @@
++@import "sa_std/vec.sa"
++fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
++    out.push(b);
++    return out;
++}
++// early-return shape (as in cmd_get)
++fn early(out: Vec<u8>, k: u64) -> Vec<u8> {
++    if k == 0 {
++        return w1(out, 48);
++    };
++    if k == 1 {
++        return w1(out, 49);
++    };
++    return w1(out, 50);
++}
++// if/else-tail shape
++fn tail(out: Vec<u8>, k: u64) -> Vec<u8> {
++    if k == 0 {
++        return w1(out, 48);
++    } else {
++        if k == 1 {
++            return w1(out, 49);
++        } else {
++            return w1(out, 50);
++        };
++    };
++}
++// selector shape: one call, branch only on a scalar
++fn sel(out: Vec<u8>, k: u64) -> Vec<u8> {
++    let b: u8 = 50;
++    if k == 0 {
++        b = 48;
++    };
++    if k == 1 {
++        b = 49;
++    };
++    return w1(out, b);
++}
++fn main() -> i32 {
++    let o: Vec<u8> = Vec::new();
++    o = early(o, 0);
++    o = tail(o, 1);
++    o = sel(o, 2);
++    return len(o) as i32;
++}
+diff --git a/probes/hark_p3.sla b/probes/hark_p3.sla
+new file mode 100644
+index 0000000..c30ed49
+--- /dev/null
++++ b/probes/hark_p3.sla
+@@ -0,0 +1,33 @@
++@import "sa_std/vec.sa"
++fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
++    out.push(b);
++    return out;
++}
++// reassign the same binding inside branches, single tail return
++fn reas(out: Vec<u8>, k: u64) -> Vec<u8> {
++    if k == 0 {
++        out = w1(out, 48);
++    } else {
++        if k == 1 {
++            out = w1(out, 49);
++        } else {
++            out = w1(out, 50);
++        };
++    };
++    return out;
++}
++// in-place push inside branches
++fn pushy(out: Vec<u8>, k: u64) -> Vec<u8> {
++    if k == 0 {
++        out.push(48);
++    } else {
++        out.push(49);
++    };
++    return out;
++}
++fn main() -> i32 {
++    let o: Vec<u8> = Vec::new();
++    o = reas(o, 0);
++    o = pushy(o, 1);
++    return len(o) as i32;
++}
+diff --git a/probes/hark_p4.sla b/probes/hark_p4.sla
+new file mode 100644
+index 0000000..afb8537
+--- /dev/null
++++ b/probes/hark_p4.sla
+@@ -0,0 +1,31 @@
++@import "sa_std/vec.sa"
++struct C { b: Vec<u8>, n: u64, }
++fn w1(out: Vec<u8>, b: u8) -> Vec<u8> {
++    out.push(b);
++    return out;
++}
++// direct field-to-field value threading
++fn fld(cs: &Vec<C>, i: u64) {
++    cs[i].b = w1(cs[i].b, 1);
++}
++// hoisted local threaded through a loop, stored back once
++fn hoist(cs: &Vec<C>, i: u64, k: u64) {
++    let pob = cs[i].b;
++    let j: u64 = 0;
++    while j < k {
++        if j == 3 {
++            pob = w1(pob, 51);
++        } else {
++            pob = w1(pob, 48);
++        };
++        j = j + 1;
++    }
++    cs[i].b = pob;
++}
++fn main() -> i32 {
++    let cs: Vec<C> = Vec::new();
++    cs.push(C { b: Vec::new(), n: 0 });
++    fld(&cs, 0);
++    hoist(&cs, 0, 5);
++    return len(cs[0].b) as i32;
++}
+-- 
+2.43.0
+

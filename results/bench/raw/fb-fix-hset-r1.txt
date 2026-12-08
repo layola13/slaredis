@@ -1,0 +1,48 @@
+ 
+HSET: rps=0.0 (overall: -nan) avg_msec=-nan (overall: -nan)
+                                                            
+====== HSET ======
+  20000 requests completed in 0.08 seconds
+  50 parallel clients
+  3 bytes payload
+  keep alive: 1
+  multi-thread: no
+
+Latency by percentile distribution:
+0.000% <= 0.607 milliseconds (cumulative count 32)
+50.000% <= 2.407 milliseconds (cumulative count 10288)
+75.000% <= 2.783 milliseconds (cumulative count 15024)
+87.500% <= 3.439 milliseconds (cumulative count 17504)
+93.750% <= 3.919 milliseconds (cumulative count 18768)
+96.875% <= 12.759 milliseconds (cumulative count 19392)
+98.438% <= 12.911 milliseconds (cumulative count 19696)
+99.219% <= 12.935 milliseconds (cumulative count 19856)
+99.609% <= 12.951 milliseconds (cumulative count 19984)
+99.951% <= 12.959 milliseconds (cumulative count 20000)
+100.000% <= 12.959 milliseconds (cumulative count 20000)
+
+Cumulative distribution of latencies:
+0.000% <= 0.103 milliseconds (cumulative count 0)
+0.160% <= 0.607 milliseconds (cumulative count 32)
+0.720% <= 0.703 milliseconds (cumulative count 144)
+0.880% <= 0.807 milliseconds (cumulative count 176)
+1.040% <= 0.903 milliseconds (cumulative count 208)
+1.200% <= 1.007 milliseconds (cumulative count 240)
+1.360% <= 1.103 milliseconds (cumulative count 272)
+1.760% <= 1.207 milliseconds (cumulative count 352)
+2.080% <= 1.303 milliseconds (cumulative count 416)
+3.040% <= 1.407 milliseconds (cumulative count 608)
+3.920% <= 1.503 milliseconds (cumulative count 784)
+4.160% <= 1.607 milliseconds (cumulative count 832)
+83.280% <= 3.103 milliseconds (cumulative count 16656)
+94.720% <= 4.103 milliseconds (cumulative count 18944)
+96.000% <= 5.103 milliseconds (cumulative count 19200)
+100.000% <= 13.103 milliseconds (cumulative count 20000)
+
+Summary:
+  throughput summary: 263157.91 requests per second
+  latency summary (msec):
+          avg       min       p50       p95       p99       max
+        2.978     0.600     2.407     4.151    12.935    12.959
+
+WARNING: Could not fetch server CONFIG
