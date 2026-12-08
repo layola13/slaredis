@@ -153,11 +153,15 @@ bench() {
 
 # parse_raw FILE -> "rps p50 p99" from one raw output
 parse_raw() {
+    # redis-benchmark 7.0.15 prints latency percentile rows as
+    # "50.000% <= 0.311 milliseconds (cumulative count N)", not the
+    # inherited "Latency by percentile distribution" table. Parse the
+    # latency-summary line instead: "avg min p50 p95 p99 max". The
+    # leading $1 numeric check must skip the summary header row.
     awk '
-        /^Throughput summary:/ { }
         /throughput summary:/ { rps = $3 }
-        /Latency by percentile distribution:/ { lat = 1; next }
-        lat && NF >= 6 && $1 ~ /^[0-9.]+$/ { p50 = $3; p99 = $5; lat = 0 }
+        /latency summary \(msec\):/ { lat = 1; next }
+        lat && NF == 6 && $1 ~ /^[0-9]/ { p50 = $3; p99 = $5; lat = 0 }
         END { print rps, p50, p99 }
     ' "$1"
 }
