@@ -278,9 +278,20 @@ fn append_i64(out: Vec<u8>, v: i64) -> Vec<u8> {
         out.push(48);
         return out;
     };
+    // M3B: two digits per division in the bulk (one div-by-100 per
+    // pair; per-pair /10 and %10 are constant divisions the backend
+    // lowers to multiply-high sequences), per-digit tail. The
+    // if/else tail shape trips a plugin import-resolution defect
+    // (minimal repro in .eval-tools/gen_repro.py rM3), hence the loop.
+    while mag >= 100 {
+        let q: u64 = mag / 100;
+        let r: u64 = mag - q * 100;
+        out.push((48 + r % 10) as u8);
+        out.push((48 + r / 10) as u8);
+        mag = q;
+    }
     while mag > 0 {
-        let d: u64 = mag % 10;
-        out.push((48 + d) as u8);
+        out.push((48 + mag % 10) as u8);
         mag = mag / 10;
     }
     let lo: u64 = start;
