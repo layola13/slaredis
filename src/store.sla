@@ -121,6 +121,12 @@ struct Store {
     // slot -- the same slot the pre-B1 linear scan reported --
     // so entries order is preserved exactly.
     free_slots: Vec<u64>,
+    // R7: incremental active-expiry cursor (bounded scan per sweep
+    // instead of a full-table scan every ~100ms).
+    sweep_cursor: u64,
+    // R5: per-process SipHash keys (hash-flooding resistance).
+    hash_k0: u64,
+    hash_k1: u64,
 }
 
 fn entry_blank(key: &Vec<u8>, key_hash: u64, kind: u8) -> Entry {
@@ -164,12 +170,16 @@ fn entry_blank_owned(key: Vec<u8>, key_hash: u64, kind: u8) -> Entry {
 }
 
 fn store_new() -> Store {
+    let (hk0, hk1) = hash_seed_generate();
     return Store {
         entries: Vec::new(),
         dead_count: 0,
         index: Vec::new(),
         index_tombs: 0,
         free_slots: Vec::new(),
+        sweep_cursor: 0,
+        hash_k0: hk0,
+        hash_k1: hk1,
     };
 }
 
@@ -404,13 +414,13 @@ fn midx_eq_at(s: &Store, e: u64, pos: u64, member: &Vec<u8>) -> bool {
 // Hash of the member at position `pos` in entry e.
 fn midx_hash_at(s: &Store, e: u64, pos: u64) -> u64 {
     if s.entries[e].kind == KIND_SET {
-        return bytes_hash(&s.entries[e].smembers[pos]);
+        return bytes_hash(&s.entries[e].smembers[pos], s.hash_k0, s.hash_k1);
     };
     if s.entries[e].kind == KIND_HASH {
-        return bytes_hash(&s.entries[e].hfields[pos]);
+        return bytes_hash(&s.entries[e].hfields[pos], s.hash_k0, s.hash_k1);
     };
     if s.entries[e].kind == KIND_ZSET {
-        return bytes_hash(&s.entries[e].zrows[pos].member);
+        return bytes_hash(&s.entries[e].zrows[pos].member, s.hash_k0, s.hash_k1);
     };
     return 0;
 }
@@ -497,7 +507,7 @@ fn midx_ensure(s: &Store, e: u64) {
 fn midx_find(s: &Store, e: u64, member: &Vec<u8>) -> i64 {
     let mf_cap: u64 = len(s.entries[e].midx);
     let mf_mask: u64 = mf_cap - 1;
-    let mf_pos: u64 = idx_mix(bytes_hash(member)) & mf_mask;
+    let mf_pos: u64 = idx_mix(bytes_hash(member, s.hash_k0, s.hash_k1)) & mf_mask;
     let mf_n: u64 = 0;
     while mf_n < mf_cap {
         let mf_cell: i64 = s.entries[e].midx[mf_pos];
@@ -535,7 +545,7 @@ fn midx_note_append(s: &Store, e: u64, member: &Vec<u8>) {
         midx_rebuild(s, e);
         return;
     };
-    midx_put(s, e, bytes_hash(member), na_n - 1, member);
+    midx_put(s, e, bytes_hash(member, s.hash_k0, s.hash_k1), na_n - 1, member);
 }
 
 // Byte equality of two payload elements of entry e, by
@@ -786,18 +796,40 @@ fn entry_tombstone(s: &Store, i: u64) {
 // and no expiry (SET overwriting an existing key uses this; the
 // slot stays live, unlike entry_tombstone).
 fn entry_reset(s: &Store, i: u64, kind: u8) {
+    // Eval fix A: only drop/replace Vec fields that hold elements.
+    // Vec::new() mallocs a header even when empty, so resetting eight
+    // already-empty fields paid 8 malloc + 8 free per overwrite (the
+    // SET same-key hot path). An empty field kept as-is is logically
+    // identical; a non-empty field still takes the Vec::new() drop.
     s.entries[i].kind = kind;
     s.entries[i].expire_ms = 0;
     s.entries[i].enc = ENC_PLAIN;
-    s.entries[i].pack = Vec::new();
-    s.entries[i].sval = Vec::new();
-    s.entries[i].hfields = Vec::new();
-    s.entries[i].hvalues = Vec::new();
-    s.entries[i].litems = Vec::new();
+    if len(s.entries[i].pack) > 0 {
+        s.entries[i].pack = Vec::new();
+    };
+    // NOTE: sval deliberately not reset here -- every entry_reset
+    // caller is a SET-to-string path that assigns sval immediately
+    // after (the assign drops the old value), so resetting it first
+    // only added a malloc/free pair per overwrite.
+    if len(s.entries[i].hfields) > 0 {
+        s.entries[i].hfields = Vec::new();
+    };
+    if len(s.entries[i].hvalues) > 0 {
+        s.entries[i].hvalues = Vec::new();
+    };
+    if len(s.entries[i].litems) > 0 {
+        s.entries[i].litems = Vec::new();
+    };
     s.entries[i].lhead = 0;
-    s.entries[i].smembers = Vec::new();
-    s.entries[i].zrows = Vec::new();
-    s.entries[i].midx = Vec::new();
+    if len(s.entries[i].smembers) > 0 {
+        s.entries[i].smembers = Vec::new();
+    };
+    if len(s.entries[i].zrows) > 0 {
+        s.entries[i].zrows = Vec::new();
+    };
+    if len(s.entries[i].midx) > 0 {
+        s.entries[i].midx = Vec::new();
+    };
     s.entries[i].midx_tombs = 0;
 }
 
@@ -845,14 +877,19 @@ fn list_push_head(s: &Store, e: u64, val: &Vec<u8>) {
     if ph_room < 16 {
         ph_room = 16;
     };
-    let ph_old = s.entries[e].litems;
+    let ph_src: Vec<Vec<u8>> = Vec::new();
+    let ph_ci: u64 = 0;
+    while ph_ci < ph_n {
+        ph_src.push(bytes_clone(&s.entries[e].litems[ph_ci]));
+        ph_ci = ph_ci + 1;
+    }
+    s.entries[e].litems = Vec::new();
     let ph_fresh: Vec<Vec<u8>> = Vec::new();
     let ph_k: u64 = 0;
     while ph_k < ph_room + ph_n {
         ph_fresh.push(Vec::new());
         ph_k = ph_k + 1;
     }
-    let ph_src = ph_old;
     let ph_idx: u64 = ph_n;
     while ph_idx > 0 {
         ph_idx = ph_idx - 1;
@@ -879,6 +916,24 @@ fn list_pop_head(s: &Store, e: u64) -> Vec<u8> {
     let hp_val = bytes_clone(&s.entries[e].litems[hp_h]);
     s.entries[e].litems[hp_h] = Vec::new();
     s.entries[e].lhead = hp_h + 1;
+    // R4: reclaim headroom slots before they accumulate without
+    // bound on a never-empty queue: once at least half the buffer is
+    // dead headroom (and it is non-trivial), rebuild holding only the
+    // live tail. Amortized O(1) per pop.
+    let nh: u64 = s.entries[e].lhead;
+    if nh >= 1024 {
+        let nn: u64 = len(s.entries[e].litems);
+        if nh * 2 >= nn {
+            let fresh: Vec<Vec<u8>> = Vec::new();
+            let ci: u64 = nh;
+            while ci < nn {
+                fresh.push(bytes_clone(&s.entries[e].litems[ci]));
+                ci = ci + 1;
+            }
+            s.entries[e].litems = fresh;
+            s.entries[e].lhead = 0;
+        };
+    };
     return hp_val;
 }
 
@@ -1138,17 +1193,36 @@ fn entry_convert_plain(s: &Store, i: u64) {
 // Active expiry sweep + tombstone compaction. Called periodically
 // from the server loop. Returns how many keys the sweep expired.
 fn store_sweep(s: &Store, now_ms: i64) -> u64 {
+    // R7: bounded incremental scan. Each call examines at most
+    // SWEEP_BUDGET entries starting at the cursor and wraps; lazy
+    // expiry on access still guarantees correctness for keys the
+    // cursor has not reached yet. The pre-R7 shape scanned the whole
+    // table every call (~100ms), so p99 latency grew linearly with
+    // keyspace size even when nothing was expiring.
     let removed: u64 = 0;
-    let i: u64 = 0;
-    while i < len(s.entries) {
-        if s.entries[i].kind != KIND_DEAD {
-            if entry_expired(s, i, now_ms) {
-                entry_tombstone(s, i);
-                removed = removed + 1;
-            };
+    let total: u64 = len(s.entries);
+    if total > 0 {
+        let budget: u64 = 64;
+        let cur: u64 = s.sweep_cursor;
+        if cur >= total {
+            cur = 0;
         };
-        i = i + 1;
-    }
+        let scanned: u64 = 0;
+        while scanned < budget {
+            if cur >= total {
+                cur = 0;
+            };
+            if s.entries[cur].kind != KIND_DEAD {
+                if entry_expired(s, cur, now_ms) {
+                    entry_tombstone(s, cur);
+                    removed = removed + 1;
+                };
+            };
+            cur = cur + 1;
+            scanned = scanned + 1;
+        }
+        s.sweep_cursor = cur;
+    };
     // Compact when tombstones are at least half the table and
     // non-trivial in number: rebuild with deep copies of live rows.
     if s.dead_count >= 64 {

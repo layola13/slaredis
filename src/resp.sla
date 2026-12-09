@@ -21,6 +21,9 @@ const PARSE_OK: i32 = 0;
 const PARSE_INCOMPLETE: i32 = 1;
 const PARSE_ERROR: i32 = 2;
 const PARSE_SKIP: i32 = 3;
+// Internal (not a wire state): view_parse hit its inline refs
+// capacity; the caller must fall back to resp_parse for this frame.
+const PARSE_FALLBACK: i32 = 4;
 
 const RESP_MAX_BULK: u64 = 536870912;
 const RESP_MAX_INLINE: u64 = 65536;
@@ -64,6 +67,11 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
         // multibulk: *<n>\r\n ( $<len>\r\n<bytes>\r\n ) * n
         let (found, cend, next) = find_line(buf, start + 1);
         if found != true {
+            // R1: bound the multibulk count line like the inline cap;
+            // an endless digit flood must not buffer without limit.
+            if len(buf) - (start + 1) > RESP_MAX_INLINE {
+                return parse_result(PARSE_ERROR, 0);
+            };
             return parse_result(PARSE_INCOMPLETE, 0);
         };
         let (ok, n) = parse_i64_range(buf, start + 1, cend);
@@ -90,6 +98,11 @@ fn resp_parse(buf: &Vec<u8>, start: u64) -> ParseResult {
             };
             let (f2, c2, n2) = find_line(buf, pos + 1);
             if f2 != true {
+                // R1: same 64KB cap for the bulk-length header line.
+                if len(buf) - (pos + 1) > RESP_MAX_INLINE {
+                    args = Vec::new();
+                    return parse_result(PARSE_ERROR, 0);
+                };
                 args = Vec::new();
                 return parse_result(PARSE_INCOMPLETE, 0);
             };
@@ -210,7 +223,7 @@ fn resp_bulk(out: Vec<u8>, data: &Vec<u8>) -> Vec<u8> {
     out = append_i64(out, len(data) as i64);
     out.push(13);
     out.push(10);
-    out = sa_vec_u8_extend_from_vec(out, data, 0, len(data));
+    out = sa_vec_u8_extend_packed(out, VEC_AS_PTR(data), len(data));
     out.push(13);
     out.push(10);
     return out;

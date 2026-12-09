@@ -66,7 +66,7 @@ fn err_invalid_expire_set(out: Vec<u8>) -> Vec<u8> {
 // same single scan passed (F-perf-5): create paths insert into
 // it directly instead of paying a second full scan.
 fn lookup_typed_slot(s: &Store, key: &Vec<u8>, kind: u8, now_ms: i64) -> (i64, i64) {
-    let (idx, dead) = store_find_slot(s, key, bytes_hash(key), now_ms);
+    let (idx, dead) = store_find_slot(s, key, bytes_hash(key, s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return (-1, dead);
     };
@@ -89,7 +89,7 @@ fn lookup_or_create(s: &Store, key: &Vec<u8>, kind: u8, now_ms: i64) -> i64 {
     if idx != -1 {
         return idx;
     };
-    return store_insert_at(s, key, bytes_hash(key), kind, dead);
+    return store_insert_at(s, key, bytes_hash(key, s.hash_k0, s.hash_k1), kind, dead);
 }
 
 // lookup_or_create for aggregate kinds (hash / set / zset): a
@@ -100,7 +100,7 @@ fn lookup_or_create_agg(s: &Store, key: &Vec<u8>, kind: u8, now_ms: i64) -> i64 
     if idx != -1 {
         return idx;
     };
-    let ni: i64 = store_insert_at(s, key, bytes_hash(key), kind, dead);
+    let ni: i64 = store_insert_at(s, key, bytes_hash(key, s.hash_k0, s.hash_k1), kind, dead);
     entry_make_packed(s, ni as u64);
     return ni;
 }
@@ -214,7 +214,7 @@ fn cmd_set(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8>
     }
     // One scan and one hash for the find-or-insert (F-perf-5):
     // the M1 shape hashed the key twice and scanned twice.
-    let hash: u64 = bytes_hash(&args[1]);
+    let hash: u64 = bytes_hash(&args[1], s.hash_k0, s.hash_k1);
     let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
     let slot: u64 = 0;
     if idx >= 0 {
@@ -278,7 +278,7 @@ fn cmd_set_owned(s: &Store, args: Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> (V
             };
         };
     }
-    let hash: u64 = bytes_hash(&args[1]);
+    let hash: u64 = bytes_hash(&args[1], s.hash_k0, s.hash_k1);
     let (idx, dead) = store_find_slot(s, &args[1], hash, now_ms);
     let val = args.remove(2);
     let slot: u64 = 0;
@@ -320,7 +320,7 @@ fn cmd_del(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8>
     let removed: i64 = 0;
     let i: u64 = 1;
     while i < len(args) {
-        let idx: i64 = store_find(s, &args[i], bytes_hash(&args[i]), now_ms);
+        let idx: i64 = store_find(s, &args[i], bytes_hash(&args[i], s.hash_k0, s.hash_k1), now_ms);
         if idx >= 0 {
             entry_tombstone(s, idx as u64);
             removed = removed + 1;
@@ -337,7 +337,7 @@ fn cmd_exists(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<
     let count: i64 = 0;
     let i: u64 = 1;
     while i < len(args) {
-        let idx: i64 = store_find(s, &args[i], bytes_hash(&args[i]), now_ms);
+        let idx: i64 = store_find(s, &args[i], bytes_hash(&args[i], s.hash_k0, s.hash_k1), now_ms);
         if idx >= 0 {
             count = count + 1;
         };
@@ -350,7 +350,7 @@ fn cmd_type(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
     if len(args) != 2 {
         return err_arity(out, STR_PTR("type"), STR_LEN("type"));
     };
-    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1]), now_ms);
+    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_simple(out, STR_PTR("none"), STR_LEN("none"));
     };
@@ -372,7 +372,7 @@ fn cmd_type(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
 
 fn incr_by(s: &Store, key: &Vec<u8>, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
     let o: Vec<u8> = out;
-    let hash: u64 = bytes_hash(key);
+    let hash: u64 = bytes_hash(key, s.hash_k0, s.hash_k1);
     let (idx0, dead0) = store_find_slot(s, key, hash, now_ms);
     let cur: i64 = 0;
     let bad: i32 = 0;
@@ -417,8 +417,13 @@ fn incr_by(s: &Store, key: &Vec<u8>, delta: i64, now_ms: i64, out: Vec<u8>) -> V
                 };
                 let text: Vec<u8> = Vec::new();
                 let text2 = append_i64(text, nv);
+                // Eval fix F: reply reuses the formatted text (bulk
+                // copy) instead of formatting nv a second time.
+                o.push(58);
+                o = sa_vec_u8_extend_from_vec(o, &text2, 0, len(text2));
+                o.push(13);
+                o.push(10);
                 s.entries[slot].sval = text2;
-                o = resp_int(o, nv);
             };
         };
     };
@@ -453,7 +458,7 @@ fn cmd_expire(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<
     if ok != true {
         return err_not_int(out);
     };
-    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1]), now_ms);
+    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_int(out, 0);
     };
@@ -471,7 +476,7 @@ fn cmd_expire(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<
 
 // Shared TTL/PTTL body: -2 missing, -1 no expiry, else remaining.
 fn ttl_common(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>, in_ms: bool) -> Vec<u8> {
-    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1]), now_ms);
+    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_int(out, 0 - 2);
     };
@@ -504,7 +509,7 @@ fn cmd_persist(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec
     if len(args) != 2 {
         return err_arity(out, STR_PTR("persist"), STR_LEN("persist"));
     };
-    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1]), now_ms);
+    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_int(out, 0);
     };
@@ -527,7 +532,7 @@ fn cmd_pexpireat(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> V
     if ok != true {
         return err_not_int(out);
     };
-    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1]), now_ms);
+    let idx: i64 = store_find(s, &args[1], bytes_hash(&args[1], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_int(out, 0);
     };
@@ -551,7 +556,7 @@ fn cmd_object(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<
     if bytes_eq_lit_ci(&args[1], STR_PTR("ENCODING"), STR_LEN("ENCODING")) != true {
         return resp_error(out, STR_PTR("ERR unsupported OBJECT subcommand: only ENCODING is implemented"), STR_LEN("ERR unsupported OBJECT subcommand: only ENCODING is implemented"));
     };
-    let idx: i64 = store_find(s, &args[2], bytes_hash(&args[2]), now_ms);
+    let idx: i64 = store_find(s, &args[2], bytes_hash(&args[2], s.hash_k0, s.hash_k1), now_ms);
     if idx < 0 {
         return resp_nil(out);
     };
@@ -645,10 +650,10 @@ fn cmd_hset(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
                 let fpos: i64 = pack_pair_pos(&s.entries[e].pack, &args[i2]);
                 if fpos >= 0 {
                     let vpos: u64 = lp_next(&s.entries[e].pack, fpos as u64);
-                    let pk = s.entries[e].pack;
+                    let pk = bytes_clone(&s.entries[e].pack);
                     s.entries[e].pack = lp_replace(pk, vpos, &args[i2 + 1]);
                 } else {
-                    let pk2 = s.entries[e].pack;
+                    let pk2 = bytes_clone(&s.entries[e].pack);
                     let pk3 = lp_append(pk2, &args[i2]);
                     s.entries[e].pack = lp_append(pk3, &args[i2 + 1]);
                     addedp = addedp + 1;
@@ -725,10 +730,10 @@ fn cmd_hset_owned(s: &Store, args: Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> (
                 let fpos: i64 = pack_pair_pos(&s.entries[e].pack, &args[i2]);
                 if fpos >= 0 {
                     let vpos: u64 = lp_next(&s.entries[e].pack, fpos as u64);
-                    let pk = s.entries[e].pack;
+                    let pk = bytes_clone(&s.entries[e].pack);
                     s.entries[e].pack = lp_replace(pk, vpos, &args[i2 + 1]);
                 } else {
-                    let pk2 = s.entries[e].pack;
+                    let pk2 = bytes_clone(&s.entries[e].pack);
                     let pk3 = lp_append(pk2, &args[i2]);
                     s.entries[e].pack = lp_append(pk3, &args[i2 + 1]);
                     addedp = addedp + 1;
@@ -805,7 +810,7 @@ fn cmd_hdel(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
                 // delete the payload element first so the field
                 // offset stays valid for the second delete
                 let vpos: u64 = lp_next(&s.entries[e].pack, fpos as u64);
-                let pk = s.entries[e].pack;
+                let pk = bytes_clone(&s.entries[e].pack);
                 let pk2 = lp_delete(pk, vpos);
                 s.entries[e].pack = lp_delete(pk2, fpos as u64);
                 removedp = removedp + 1;
@@ -1159,7 +1164,7 @@ fn cmd_sadd(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
             let i2: u64 = 2;
             while i2 < len(args) {
                 if lp_find(&s.entries[e].pack, &args[i2]) < 0 {
-                    let pk = s.entries[e].pack;
+                    let pk = bytes_clone(&s.entries[e].pack);
                     s.entries[e].pack = lp_append(pk, &args[i2]);
                     addedp = addedp + 1;
                 };
@@ -1230,7 +1235,7 @@ fn cmd_sadd_owned(s: &Store, args: Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> (
             let i2: u64 = 2;
             while i2 < len(args) {
                 if lp_find(&s.entries[e].pack, &args[i2]) < 0 {
-                    let pk = s.entries[e].pack;
+                    let pk = bytes_clone(&s.entries[e].pack);
                     s.entries[e].pack = lp_append(pk, &args[i2]);
                     addedp = addedp + 1;
                 };
@@ -1271,7 +1276,7 @@ fn cmd_srem(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
         while i2 < len(args) {
             let mpos: i64 = lp_find(&s.entries[e].pack, &args[i2]);
             if mpos >= 0 {
-                let pk = s.entries[e].pack;
+                let pk = bytes_clone(&s.entries[e].pack);
                 s.entries[e].pack = lp_delete(pk, mpos as u64);
                 removedp = removedp + 1;
             };
@@ -1551,10 +1556,10 @@ fn cmd_zadd(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
                 let mpos: i64 = pack_pair_pos(&s.entries[e].pack, &args[p2 + 1]);
                 if mpos >= 0 {
                     let spos: u64 = lp_next(&s.entries[e].pack, mpos as u64);
-                    let pk = s.entries[e].pack;
+                    let pk = bytes_clone(&s.entries[e].pack);
                     s.entries[e].pack = lp_replace(pk, spos, &text);
                 } else {
-                    let pk2 = s.entries[e].pack;
+                    let pk2 = bytes_clone(&s.entries[e].pack);
                     let pk3 = lp_append(pk2, &args[p2 + 1]);
                     s.entries[e].pack = lp_append(pk3, &text);
                     addedp = addedp + 1;
@@ -1674,7 +1679,7 @@ fn cmd_zrem(s: &Store, args: &Vec<Vec<u8>>, now_ms: i64, out: Vec<u8>) -> Vec<u8
             let mpos: i64 = pack_pair_pos(&s.entries[e].pack, &args[i2]);
             if mpos >= 0 {
                 let spos: u64 = lp_next(&s.entries[e].pack, mpos as u64);
-                let pk = s.entries[e].pack;
+                let pk = bytes_clone(&s.entries[e].pack);
                 let pk2 = lp_delete(pk, spos);
                 s.entries[e].pack = lp_delete(pk2, mpos as u64);
                 removedp = removedp + 1;

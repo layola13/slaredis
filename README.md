@@ -114,10 +114,14 @@ locked shared store cannot hold the store today.
 
 ## Representation — stated honestly
 
-- Keyspace: one `Vec<Entry>` with a linear scan, an FNV-1a hash
-  pre-filter before byte compares, tombstone slots, and a
-  deep-copy compaction when tombstones dominate. No hash table
-  yet.
+- Keyspace: one `Vec<Entry>` plus a B1 open-addressing index
+  (power-of-two table of entry indices, linear probing, tombstone
+  cells counted; rebuilt wholesale on compaction). Keys are hashed
+  with per-process-keyed SipHash-1-3 (audit R5); full byte compares
+  always decide equality, so the hash is a performance property
+  only. Tombstoned entry slots are recycled smallest-first via a
+  min-heap, and compaction deep-copies live rows when tombstones
+  dominate.
 - Entries are "fat": every payload (string, hash field/value
   vectors, list items, set members, sorted-set rows) is stored
   inline in the entry.

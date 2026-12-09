@@ -203,14 +203,16 @@ fn aof_flush_write(st: &AofState, now_ms: i64) -> bool {
     if st.broken {
         return false;
     };
-    let chunks = st.pending;
-    st.pending = Vec::new();
     // Single-chunk fast path: the common -P 1 case stages one
     // record per pass, so there is nothing to merge -- writing
     // it directly avoids one temporary Vec allocation + copy.
-    if len(chunks) == 1 {
-        let only_total: u64 = len(chunks[0]);
-        if aof_write_all(st.file, &chunks[0]) != true {
+    // (measurement copy: index form replaces the field move-out
+    // the pinned checker rejects; bytes/order unchanged)
+    if len(st.pending) == 1 {
+        let only_total: u64 = len(st.pending[0]);
+        let wok: bool = aof_write_all(st.file, &st.pending[0]);
+        st.pending = Vec::new();
+        if wok != true {
             st.broken = true;
             return false;
         };
@@ -228,10 +230,11 @@ fn aof_flush_write(st: &AofState, now_ms: i64) -> bool {
     // not in concatenating already-built chunks.
     let merged: Vec<u8> = Vec::new();
     let ci: u64 = 0;
-    while ci < len(chunks) {
-        merged = sa_vec_u8_extend_from_vec(merged, &chunks[ci], 0, len(chunks[ci]));
+    while ci < len(st.pending) {
+        merged = sa_vec_u8_extend_from_vec(merged, &st.pending[ci], 0, len(st.pending[ci]));
         ci = ci + 1;
     }
+    st.pending = Vec::new();
     let total: u64 = len(merged);
     if aof_write_all(st.file, &merged) != true {
         st.broken = true;

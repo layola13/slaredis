@@ -91,6 +91,8 @@ struct Conn {
     eof: bool,
     close_after_flush: bool,
     authed: bool,
+    // R10: failed AUTH attempts on this connection (closed at 5).
+    auth_fails: u64,
     // Readiness bits (SA_NET_POLL_*) from the current round's
     // wait; rewritten for every open connection on every round
     // the wait succeeds, meaningless on rounds it does not.
@@ -121,6 +123,7 @@ fn conn_new(stream: u64, authed: bool) -> Conn {
         eof: false,
         close_after_flush: false,
         authed: authed,
+        auth_fails: 0,
         ready: 0,
         rbuf: [0u8; 4096],
         wbuf: [0u8; 4096],
@@ -165,14 +168,28 @@ fn conn_read(conns: &Vec<Conn>, i: u64) -> (bool, bool) {
             conns[i].eof = true;
             break;
         };
-        let ib = conns[i].inbuf;
-        conns[i].inbuf = sa_vec_u8_extend_packed(ib, bp, nread);
+        conns[i].inbuf = sa_vec_u8_extend_packed(bytes_clone(&conns[i].inbuf), bp, nread);
         got = true;
         chunks = chunks + 1;
         if nread < 4096 {
             break;
         };
     }
+    // R1: per-connection query-buffer cap. Unauthenticated
+    // connections get a small cap (AUTH itself is tiny); authenticated
+    // ones get the Redis-style 1GB. Over the cap: drop the buffer and
+    // close after flushing whatever replies are already queued.
+    let qcap: u64 = 1073741824;
+    if conns[i].authed != true {
+        qcap = 1048576;
+    };
+    if len(conns[i].inbuf) > qcap {
+        conns[i].inbuf = Vec::new();
+        conns[i].inoff = 0;
+        conns[i].close_after_flush = true;
+        conns[i].eof = true;
+        return (got, false);
+    };
     let capped: bool = false;
     if chunks >= DRAIN_MAX_CHUNKS {
         capped = got;
@@ -197,8 +214,16 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
     // Every `let ob = conns[i].outbuf` lowers to a full VEC_CLONE in
     // this toolchain (D3 finding), so the per-command take/put-back
     // copied the whole pending reply buffer once per command.
-    let pob = conns[i].outbuf;
+    let pob = bytes_clone(&conns[i].outbuf);
+    // C2: parse-result shell hoisted out of the loop (one alloc per
+    // exec pass instead of per command). Args are only read on the
+    // materialized path, which always assigns pr.args first.
+    let pr = parse_result(PARSE_INCOMPLETE, 0);
     while conns[i].inoff < len(conns[i].inbuf) {
+        if len(pob) > OUTBUF_HARD {
+            conns[i].close_after_flush = true;
+            break;
+        };
         // Hark D2: multibulk commands are parsed into offset views
         // (view.sla). The hot subset executes on the views; every
         // other command is materialized into the classic owned args
@@ -207,7 +232,6 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
         // binding it with `let x = conns[i].inbuf` lowers to a full
         // VEC_CLONE in this toolchain (D3), which cost the first cut
         // of this prototype ~19% at P=16.
-        let pr = parse_result(PARSE_INCOMPLETE, 0);
         // Lane A: raw-span candidate for a materialised write --
         // set below when the frame is canonical and verbatim-named.
         let mraw_ok: bool = false;
@@ -216,8 +240,13 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
         if conns[i].inbuf[conns[i].inoff] == 42 {
             let vstart: u64 = conns[i].inoff;
             let vp = view_parse(&conns[i].inbuf, vstart);
+            if vp.state == PARSE_FALLBACK {
+                // C2: more args than the inline refs capacity; the
+                // classic parser handles this frame unchanged.
+                pr = resp_parse(&conns[i].inbuf, vstart);
+            } else {
             if vp.state == PARSE_OK {
-                let vcmd: u64 = view_classify(&conns[i].inbuf, &vp.refs);
+                let vcmd: u64 = view_classify(&conns[i].inbuf, &vp);
                 let fast: bool = vcmd != VCMD_NONE;
                 if auth.required {
                     if conns[i].authed != true {
@@ -231,7 +260,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                 };
                 if fast {
                     let vbefore: u64 = len(pob);
-                    pob = view_exec(s, vcmd, &conns[i].inbuf, &vp.refs, now_ms, pob);
+                    pob = view_exec(s, vcmd, &conns[i].inbuf, &vp, now_ms, pob);
                     let vgrew: bool = len(pob) > vbefore;
                     let vok: bool = false;
                     if vgrew {
@@ -244,10 +273,12 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                             };
                         };
                     };
-                    pr = parse_result(PARSE_VIEW_DONE, vp.consumed);
+                    pr.state = PARSE_VIEW_DONE;
+                    pr.consumed = vp.consumed;
                 } else {
-                    pr = parse_result(PARSE_OK, vp.consumed);
-                    pr.args = view_materialize(&conns[i].inbuf, &vp.refs);
+                    pr.state = PARSE_OK;
+                    pr.consumed = vp.consumed;
+                    pr.args = view_materialize(&conns[i].inbuf, &vp);
                     if vp.canon {
                         if journal_is_verbatim(&pr.args) {
                             mraw_ok = true;
@@ -257,7 +288,9 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                     };
                 };
             } else {
-                pr = parse_result(vp.state, vp.consumed);
+                pr.state = vp.state;
+                pr.consumed = vp.consumed;
+            };
             };
         } else {
             pr = resp_parse(&conns[i].inbuf, conns[i].inoff);
@@ -286,6 +319,15 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
                     pob = cmd_auth(auth, &pr.args, pob);
                     if auth_attempt_succeeds(auth, &pr.args) {
                         conns[i].authed = true;
+                    } else {
+                        // R10: online-guessing brake (only meaningful
+                        // when a password is actually configured).
+                        if auth.required {
+                            conns[i].auth_fails = conns[i].auth_fails + 1;
+                            if conns[i].auth_fails >= 5 {
+                                conns[i].close_after_flush = true;
+                            };
+                        };
                     };
                     ran = true;
                 } else {
@@ -376,7 +418,7 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
     } else {
         if conns[i].inoff >= 8192 {
             let rest: Vec<u8> = Vec::new();
-            let rest2 = sa_vec_u8_extend_from_vec(rest, &conns[i].inbuf, conns[i].inoff, len(conns[i].inbuf) - conns[i].inoff);
+            let rest2 = sa_vec_u8_extend_packed(rest, PTR_BYTE_ADD(VEC_AS_PTR(&conns[i].inbuf), conns[i].inoff), len(conns[i].inbuf) - conns[i].inoff);
             conns[i].inbuf = rest2;
             conns[i].inoff = 0;
         };
@@ -393,6 +435,10 @@ fn conn_exec_all(s: &Store, conns: &Vec<Conn>, i: u64, now_ms: i64, auth: &AuthC
 fn conn_flush(conns: &Vec<Conn>, i: u64) -> (bool, bool) {
     let sent: bool = false;
     let chunks: u64 = 0;
+    // Eval fix D: hoisted packed-data base (outbuf does not move
+    // during the flush; only outoff advances). Hoisting also keeps
+    // the VEC_AS_PTR borrow temp out of the loop-merge phi.
+    let base: ptr = VEC_AS_PTR(&conns[i].outbuf);
     while conns[i].outoff < len(conns[i].outbuf) {
         if chunks >= FLUSH_MAX_CHUNKS {
             break;
@@ -402,23 +448,11 @@ fn conn_flush(conns: &Vec<Conn>, i: u64) -> (bool, bool) {
         if chunk > 4096 {
             chunk = 4096;
         };
-        // Stage the chunk in the connection's persistent wbuf
-        // (see the Conn field note: a per-call [u8; 4096] local
-        // here cost a full-size refill on every flush). The
-        // staging writes go through the raw pointer: an index
-        // assignment into the field array whose source is a
-        // sibling field place of the same element (wbuf[j] =
-        // outbuf[...]) mislowers in the current toolchain
-        // (minimal repro: knife1 probe_t3, DEF-knife1-t3), while
-        // the ptr form is probe-verified (probe_t3d).
-        let ap: ptr = PTR_BYTE_ADD(&conns[i].wbuf, 0);
-        let j: u64 = 0;
-        while j < chunk {
-            let dp: ptr = PTR_NULL();
-            PTR_BYTE_ADD(dp, ap, j);
-            PTR_WRITE_U8(dp, conns[i].outbuf[conns[i].outoff + j]);
-            j = j + 1;
-        }
+        // Eval fix D: write straight from the outbuf's packed data
+        // pointer instead of staging through wbuf byte-by-byte
+        // (~2ns/B measured). VEC_AS_PTR on Vec<u8> is the packed
+        // byte image (same face aof.sla uses for file writes).
+        let ap: ptr = PTR_BYTE_ADD(base, conns[i].outoff);
         let written: u64 = 0;
         let st: i32 = sa_std_net_tcp_stream_write(conns[i].stream, ap, chunk, &written);
         if st != SA_STD_OK {
@@ -459,6 +493,17 @@ fn conn_drained(conns: &Vec<Conn>, i: u64) -> bool {
 // POLL_CHUNK-sized calls no matter how many connections exist,
 // and no connection is ever excluded from a round's wait.
 const POLL_CHUNK: u64 = 128;
+
+// R6: hard cap on tracked connections (Redis maxclients analogue).
+// Slots are reaped lazily, so len(conns) overcounts slightly; the cap
+// still bounds fd usage once the reap cadence runs.
+const MAX_CLIENTS: u64 = 10000;
+
+// R9: hard cap on one connection's queued reply bytes. A client that
+// pipelines large replies (LRANGE/HGETALL) without reading cannot
+// grow memory without bound; past the cap we stop executing and
+// close after flushing what is already queued.
+const OUTBUF_HARD: u64 = 67108864;
 
 // Item 5 / phase-0: persistent poll staging retained across
 // rounds; never a per-round 2048-byte zeroed re-declaration.
@@ -520,7 +565,11 @@ fn poll_wait_budget(now_ms: i64, last_sweep: i64, aof: &AofState) -> i32 {
 // call is a known consumed-register trap in this toolchain (the
 // F-perf-1 probe record), and per-chunk re-staging from the
 // connection table keeps every array at POLL_CHUNK entries.
-fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32, stage: &PollStage) -> (i32, u32) {
+// R6: include_listener=false drops the listener from the wait set
+// entirely (accept backoff): a level-triggered readable listener
+// would otherwise return from every wait instantly and spin the loop
+// while accepts are paused.
+fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32, stage: &PollStage, include_listener: bool) -> (i32, u32) {
     // item5/phase-0: persistent staging, no 2048-byte re-fill per round
     let hp: ptr = PTR_BYTE_ADD(&(*stage).hs, 0);
     let ip: ptr = PTR_BYTE_ADD(&(*stage).ins, 0);
@@ -528,7 +577,7 @@ fn poll_wait_round(listener: u64, conns: &Vec<Conn>, timeout_ms: i32, stage: &Po
     let ready_count: u64 = 0;
     let listener_bits: u32 = 0;
     let waited: bool = false;
-    let staged_listener: bool = false;
+    let staged_listener: bool = include_listener != true;
     let next_ci: u64 = 0;
     let done: bool = false;
     while done != true {
@@ -641,6 +690,10 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
     // leftover is worked off -- the budget paces idleness (the
     // sweep / fsync deadlines in poll_wait_budget), never work.
     let work_left: bool = false;
+    // R6: accept backoff deadline (ms). Set when the listener reports
+    // READ but accept yields nothing (fd exhaustion / EMFILE class):
+    // without it the level-triggered listener spins the loop at 100% CPU.
+    let accept_pause_ms: i64 = 0;
     while true {
         // The round opens with the readiness wait (see the
         // header comment): it blocks until something is ready
@@ -653,14 +706,14 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
             budget = 0;
         };
         work_left = false;
-        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget, &pstage);
+        let (pst, lis_ready) = poll_wait_round(listener, &conns, budget, &pstage, accept_pause_ms <= wait_now);
         let poll_ok: bool = pst == SA_STD_OK;
         let polled_len: u64 = len(conns);
         let progress: bool = false;
         // drain pending accepts (bounded per round); gated on
         // the listener reporting READ when the wait succeeded --
         // an unwatched listener would only return would-block
-        if poll_ok != true || (lis_ready & SA_NET_POLL_READ) != 0 {
+        if (poll_ok != true || (lis_ready & SA_NET_POLL_READ) != 0) && accept_pause_ms <= wait_now {
             let accepts: i64 = 0;
             while accepts < 64 {
                 let h: u64 = 0;
@@ -671,11 +724,33 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
                 if h == 0 {
                     break;
                 };
+                if len(conns) >= MAX_CLIENTS {
+                    // R6: at cap, answer once and close instead of tracking.
+                    let wr: u64 = 0;
+                    let wst: i32 = sa_std_net_tcp_stream_write(h, STR_PTR("-ERR max number of clients reached\r\n"), STR_LEN("-ERR max number of clients reached\r\n"), &wr);
+                    let cc9: i32 = sa_std_close(h);
+                    break;
+                };
                 let nb: i32 = sa_std_net_tcp_stream_set_nonblocking(h, 1);
+                if nb != SA_STD_OK {
+                    // R6: a blocking-mode socket in a nonblocking loop
+                    // would wedge every later round; close it instead.
+                    let cc8: i32 = sa_std_close(h);
+                    break;
+                };
                 conns.push(conn_new(h, auth.required != true));
                 progress = true;
                 accepts = accepts + 1;
             }
+            // R6: listener readable but nothing accepted -> back off
+            // briefly instead of busy-spinning on the next rounds.
+            if accepts == 0 {
+                if poll_ok {
+                    if (lis_ready & SA_NET_POLL_READ) != 0 {
+                        accept_pause_ms = sa_time_unix_ms() + 10;
+                    };
+                };
+            };
         };
         let now_ms: i64 = sa_time_unix_ms();
         let ci: u64 = 0;
@@ -754,6 +829,7 @@ fn run_server(s: &Store, host: Vec<u8>, port: u32, auth: AuthConfig, aof_cfg: Ao
                             eof: conns[m].eof,
                             close_after_flush: conns[m].close_after_flush,
                             authed: conns[m].authed,
+                            auth_fails: conns[m].auth_fails,
                             ready: conns[m].ready,
                             // staging contents are transient
                             // (consumed inside conn_read /

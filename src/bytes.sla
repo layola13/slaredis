@@ -7,6 +7,8 @@
 @import "sa_std/vec.sa"
 @import "sa_std/vec_packed.sla"
 @import "sa_std/ptr.sa"
+@import "sa_std/time.sai"
+@import "sa_std/core/box.sa"
 @import "sa_std/string.sa"
 @import "sa_std/fmt.sai"
 @import "sa_std/core/slice.sa"
@@ -14,7 +16,9 @@
 fn bytes_clone(a: &Vec<u8>) -> Vec<u8> {
     // memcpy face (task 134 round 6, probe site #3).
     let out: Vec<u8> = Vec::new();
-    out = sa_vec_u8_extend_from_vec(out, a, 0, len(a));
+    // K: extend_packed binds llvm.memcpy (sa_mem_copy, the face
+    // extend_from_vec uses, is a portable byte loop ~5ms/MiB).
+    out = sa_vec_u8_extend_packed(out, VEC_AS_PTR(a), len(a));
     return out;
 }
 
@@ -96,22 +100,86 @@ fn bytes_push_lit(out: Vec<u8>, lit: ptr, lit_len: u64) -> Vec<u8> {
 fn bytes_push_range(out: Vec<u8>, src: &Vec<u8>, from: u64, to: u64) -> Vec<u8> {
     // memcpy face (task 134 round 6, probe site #5).
     if to > from {
-        out = sa_vec_u8_extend_from_vec(out, src, from, to - from);
+        out = sa_vec_u8_extend_packed(out, PTR_BYTE_ADD(VEC_AS_PTR(src), from), to - from);
     };
     return out;
 }
 
-// FNV-1a 64-bit. Used only as a pre-filter for key equality (the
-// full byte compare always decides), so hash quality is a
-// performance property, never a correctness one.
-fn bytes_hash(a: &Vec<u8>) -> u64 {
-    let h: u64 = 14695981039346656037u64;
+
+// R5: SipHash-1-3 keyed hash (Redis-style). The pre-R5 FNV-1a +
+// fixed mixer let an attacker precompute key sets that collide in
+// every bucket (hash flooding, ~23x CPU at 20k keys). SipHash with
+// a per-process random key removes the offline precomputation.
+// Hash quality stays a performance property only: equality is
+// always decided by full byte compare, and the index is rebuilt
+// from scratch on replay, so the key never reaches disk.
+fn siphash13_span(buf: &Vec<u8>, off: u64, n: u64, k0: u64, k1: u64) -> u64 {
+    let v0: u64 = k0 ^ 0x736f6d6570736575u64;
+    let v1: u64 = k1 ^ 0x646f72616e646f6du64;
+    let v2: u64 = k0 ^ 0x6c7967656e657261u64;
+    let v3: u64 = k1 ^ 0x7465646279746573u64;
     let i: u64 = 0;
-    while i < len(a) {
-        h = (h ^ (a[i] as u64)) * 1099511628211;
-        i = i + 1;
+    while i + 8 <= n {
+        let m: u64 = (buf[off + i] as u64) | ((buf[off + i + 1] as u64) << 8) | ((buf[off + i + 2] as u64) << 16) | ((buf[off + i + 3] as u64) << 24) | ((buf[off + i + 4] as u64) << 32) | ((buf[off + i + 5] as u64) << 40) | ((buf[off + i + 6] as u64) << 48) | ((buf[off + i + 7] as u64) << 56);
+        v3 = v3 ^ m;
+        // SIPROUND (c=1)
+        v0 = v0 + v1; v1 = (v1 << 13) | (v1 >> 51); v1 = v1 ^ v0; v0 = (v0 << 32) | (v0 >> 32);
+        v2 = v2 + v3; v3 = (v3 << 16) | (v3 >> 48); v3 = v3 ^ v2;
+        v0 = v0 + v3; v3 = (v3 << 21) | (v3 >> 43); v3 = v3 ^ v0;
+        v2 = v2 + v1; v1 = (v1 << 17) | (v1 >> 47); v1 = v1 ^ v2; v2 = (v2 << 32) | (v2 >> 32);
+        v0 = v0 ^ m;
+        i = i + 8;
     }
-    return h;
+    let b: u64 = n << 56;
+    let j: u64 = 0;
+    while i + j < n {
+        b = b | ((buf[off + i + j] as u64) << (8 * j));
+        j = j + 1;
+    }
+    v3 = v3 ^ b;
+    // SIPROUND (last block)
+    v0 = v0 + v1; v1 = (v1 << 13) | (v1 >> 51); v1 = v1 ^ v0; v0 = (v0 << 32) | (v0 >> 32);
+    v2 = v2 + v3; v3 = (v3 << 16) | (v3 >> 48); v3 = v3 ^ v2;
+    v0 = v0 + v3; v3 = (v3 << 21) | (v3 >> 43); v3 = v3 ^ v0;
+    v2 = v2 + v1; v1 = (v1 << 17) | (v1 >> 47); v1 = v1 ^ v2; v2 = (v2 << 32) | (v2 >> 32);
+    v0 = v0 ^ b;
+    v2 = v2 ^ 0xffu64;
+    // SIPROUND x3 (d=3)
+    v0 = v0 + v1; v1 = (v1 << 13) | (v1 >> 51); v1 = v1 ^ v0; v0 = (v0 << 32) | (v0 >> 32);
+    v2 = v2 + v3; v3 = (v3 << 16) | (v3 >> 48); v3 = v3 ^ v2;
+    v0 = v0 + v3; v3 = (v3 << 21) | (v3 >> 43); v3 = v3 ^ v0;
+    v2 = v2 + v1; v1 = (v1 << 17) | (v1 >> 47); v1 = v1 ^ v2; v2 = (v2 << 32) | (v2 >> 32);
+    v0 = v0 + v1; v1 = (v1 << 13) | (v1 >> 51); v1 = v1 ^ v0; v0 = (v0 << 32) | (v0 >> 32);
+    v2 = v2 + v3; v3 = (v3 << 16) | (v3 >> 48); v3 = v3 ^ v2;
+    v0 = v0 + v3; v3 = (v3 << 21) | (v3 >> 43); v3 = v3 ^ v0;
+    v2 = v2 + v1; v1 = (v1 << 17) | (v1 >> 47); v1 = v1 ^ v2; v2 = (v2 << 32) | (v2 >> 32);
+    v0 = v0 + v1; v1 = (v1 << 13) | (v1 >> 51); v1 = v1 ^ v0; v0 = (v0 << 32) | (v0 >> 32);
+    v2 = v2 + v3; v3 = (v3 << 16) | (v3 >> 48); v3 = v3 ^ v2;
+    v0 = v0 + v3; v3 = (v3 << 21) | (v3 >> 43); v3 = v3 ^ v0;
+    v2 = v2 + v1; v1 = (v1 << 17) | (v1 >> 47); v1 = v1 ^ v2; v2 = (v2 << 32) | (v2 >> 32);
+    return v0 ^ v1 ^ v2 ^ v3;
+}
+
+fn splitmix64(x: u64) -> u64 {
+    let z: u64 = x + 0x9e3779b97f4a7c15u64;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u64;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebu64;
+    return z ^ (z >> 31);
+}
+
+// Per-process SipHash keys: wall-clock ms mixed with a heap address
+// (ASLR) through splitmix64. Drawn once in store_new.
+fn hash_seed_generate() -> (u64, u64) {
+    let t: u64 = sa_time_unix_ms() as u64;
+    let probe = Box::into_raw(Box::new(t));
+    let addr: u64 = probe as u64;
+    let k0: u64 = splitmix64(t ^ addr);
+    let k1: u64 = splitmix64(k0 ^ (t << 1) ^ addr);
+    return (k0, k1);
+}
+
+fn bytes_hash(a: &Vec<u8>, k0: u64, k1: u64) -> u64 {
+    return siphash13_span(a, 0, len(a), k0, k1);
 }
 
 // ---- integers ----
@@ -189,29 +257,45 @@ fn parse_i64_full(a: &Vec<u8>) -> (bool, i64) {
 // "-" for it (caught by the M1 listpack stress round-trip, which
 // stores i64::MIN in the 64-bit integer encoding).
 fn append_i64(out: Vec<u8>, v: i64) -> Vec<u8> {
-    let x: i64 = v;
-    if x < 0 {
+    // Eval fix E: format digits straight into `out` (least
+    // significant first) and reverse the digit span in place,
+    // instead of staging through a [u8; 20] array -- SLA array
+    // literals are heap alloc + fill + free per call. Magnitude is
+    // u64 so i64::MIN needs no special case.
+    let neg: bool = false;
+    let mag: u64 = 0;
+    if v < 0 {
+        neg = true;
+        mag = (0 - (v + 1)) as u64 + 1;
+    } else {
+        mag = v as u64;
+    };
+    let start: u64 = len(out);
+    if neg {
         out.push(45);
     };
-    let digs: [u8; 20] = [0u8; 20];
-    let nd: u64 = 0;
-    if x == 0 {
+    if mag == 0 {
         out.push(48);
         return out;
     };
-    while x != 0 {
-        let d: i64 = x % 10;
-        if d < 0 {
-            d = 0 - d;
-        };
-        digs[nd] = (48 + d) as u8;
-        nd = nd + 1;
-        x = x / 10;
+    while mag > 0 {
+        let d: u64 = mag % 10;
+        out.push((48 + d) as u8);
+        mag = mag / 10;
     }
-    let i: u64 = 0;
-    while i < nd {
-        out.push(digs[nd - 1 - i]);
+    let lo: u64 = start;
+    if neg {
+        lo = start + 1;
+    };
+    let i: u64 = lo;
+    let j: u64 = len(out) - 1;
+    while i < j {
+        let ta: u8 = out[i];
+        let tb: u8 = out[j];
+        out[i] = tb;
+        out[j] = ta;
         i = i + 1;
+        j = j - 1;
     }
     return out;
 }

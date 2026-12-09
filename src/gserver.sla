@@ -1403,7 +1403,12 @@ fn g_flush_batch(job: *ConnJob) {
     (*req).ack = true;
     (*ctx).cmd_chan.send(req);
     let (dv, dcl) = (*req).done.recv();
-    let reps = (*req).replies;
+    let reps: Vec<Vec<u8>> = Vec::new();
+    let reps_i: u64 = 0;
+    while reps_i < len((*req).replies) {
+        reps.push(bytes_clone(&(*req).replies[reps_i]));
+        reps_i = reps_i + 1;
+    }
     (*req).replies = Vec::new();
     while len(reps) > 0 {
         let r = reps.remove(0);
@@ -1437,7 +1442,12 @@ fn g_emit(job: *ConnJob) {
     if len((*job).outsegs) == 0 {
         return;
     };
-    let parts = (*job).outsegs;
+    let parts: Vec<Vec<u8>> = Vec::new();
+    let parts_i: u64 = 0;
+    while parts_i < len((*job).outsegs) {
+        parts.push(bytes_clone(&(*job).outsegs[parts_i]));
+        parts_i = parts_i + 1;
+    }
     (*job).outsegs = Vec::new();
     let m = Box::into_raw(Box::new(IoOut { fd: (*job).stream, kind: IO_OUT_BYTES, parts: parts }));
     (*(*job).ctx).io_out.send(m);
@@ -1482,8 +1492,8 @@ fn g_conn_step(job: *ConnJob) -> bool {
             // bytes into inbuf, then reset length and hand the
             // block back to the driver for reuse (item 1).
             let mlen = len((*msg).bytes);
-            (*job).inbuf = sa_vec_u8_extend_from_vec((*job).inbuf, &(*msg).bytes, 0, mlen);
-            VEC_SET_LEN((*msg).bytes, 0);
+            (*job).inbuf = sa_vec_u8_extend_from_vec(bytes_clone(&(*job).inbuf), &(*msg).bytes, 0, mlen);
+            (*msg).bytes = Vec::new();
             (*job).recycle.send(msg);
         };
         // Exec pass over everything buffered (also the final
@@ -1624,7 +1634,12 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
                     // poll loop flushed its staged records
                     // inside aof_rewrite before serializing).
                     if len((*st).cur_chunks) > 0 {
-                        let chc = (*st).cur_chunks;
+                        let chc: Vec<Vec<u8>> = Vec::new();
+                        let chc_i: u64 = 0;
+                        while chc_i < len((*st).cur_chunks) {
+                            chc.push(bytes_clone(&(*st).cur_chunks[chc_i]));
+                            chc_i = chc_i + 1;
+                        }
                         (*st).cur_chunks = Vec::new();
                         let okc = g_aof_append(st, chc);
                     };
@@ -1671,7 +1686,12 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
         };
     }
     if len((*st).cur_chunks) > 0 {
-        let chc2 = (*st).cur_chunks;
+        let chc2: Vec<Vec<u8>> = Vec::new();
+        let chc2_i: u64 = 0;
+        while chc2_i < len((*st).cur_chunks) {
+            chc2.push(bytes_clone(&(*st).cur_chunks[chc2_i]));
+            chc2_i = chc2_i + 1;
+        }
         (*st).cur_chunks = Vec::new();
         if (*ctx).aof_fsync == AOF_FSYNC_ALWAYS {
             // Group commit: defer this batch's done signal
@@ -1929,7 +1949,7 @@ fn g_aof_step(job: *AofJob) {
                         if stale != true {
                             let chi: u64 = 0;
                             while chi < len(mychunks) {
-                                let gb = (*job).gbuf;
+                                let gb = bytes_clone(&(*job).gbuf);
                                 (*job).gbuf = sa_vec_u8_extend_from_vec(gb, &mychunks[chi], 0, len(mychunks[chi]));
                                 chi = chi + 1;
                             }
@@ -2258,7 +2278,12 @@ fn g_io_drain_out(st: *IoSt) {
             let dc = (*st).slots[idx];
             if (*dc).dead != true {
                 if (*m).kind == IO_OUT_BYTES {
-                    let parts = (*m).parts;
+                    let parts: Vec<Vec<u8>> = Vec::new();
+                    let parts_i: u64 = 0;
+                    while parts_i < len((*m).parts) {
+                        parts.push(bytes_clone(&(*m).parts[parts_i]));
+                        parts_i = parts_i + 1;
+                    }
                     (*m).parts = Vec::new();
                     while len(parts) > 0 {
                         let seg = parts.remove(0);
@@ -2463,7 +2488,7 @@ fn g_io_read(st: *IoSt, dc: *DriverConn) {
         m = Box::into_raw(Box::new(IoMsg { bytes: Vec::new(), eof: false }));
     };
     // payload buffer retained; length was reset on recycle.
-    let mb = (*m).bytes;
+    let mb = bytes_clone(&(*m).bytes);
     let mb2 = sa_vec_u8_extend_packed(mb, bp, nread);
     (*m).bytes = mb2;
     (*m).eof = false;
