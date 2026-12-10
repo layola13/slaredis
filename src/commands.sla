@@ -415,15 +415,16 @@ fn incr_by(s: &Store, key: &Vec<u8>, delta: i64, now_ms: i64, out: Vec<u8>) -> V
                 } else {
                     slot = store_insert_at(s, key, hash, KIND_STRING, dead0) as u64;
                 };
-                let text: Vec<u8> = Vec::new();
-                let text2 = append_i64(text, nv);
-                // Eval fix F: reply reuses the formatted text (bulk
-                // copy) instead of formatting nv a second time.
+                // N: format once into the reply buffer, then copy just
+                // the digit span into sval (see vcmd_incr_by).
                 o.push(58);
-                o = sa_vec_u8_extend_from_vec(o, &text2, 0, len(text2));
+                let dstart: u64 = len(o);
+                o = append_i64(o, nv);
+                let dend: u64 = len(o);
                 o.push(13);
                 o.push(10);
-                s.entries[slot].sval = text2;
+                let text2: Vec<u8> = Vec::new();
+                s.entries[slot].sval = sa_vec_u8_extend_packed(text2, PTR_BYTE_ADD(VEC_AS_PTR(&o), dstart), dend - dstart);
             };
         };
     };

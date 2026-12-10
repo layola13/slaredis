@@ -420,15 +420,17 @@ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, vp: &ViewParse, delta: i64, now_ms: i6
                     let key: Vec<u8> = view_copy(buf, ko, kl);
                     slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
                 };
-                let text: Vec<u8> = Vec::new();
-                let text2 = append_i64(text, nv);
-                // Eval fix F: reply reuses the formatted text (bulk
-                // copy) instead of formatting nv a second time.
+                // N: format once into the reply buffer, then copy just
+                // the digit span into sval. Replaces a scratch text Vec
+                // (header malloc + two growth reallocs per INCR).
                 out.push(58);
-                out = sa_vec_u8_extend_from_vec(out, &text2, 0, len(text2));
+                let dstart: u64 = len(out);
+                out = append_i64(out, nv);
+                let dend: u64 = len(out);
                 out.push(13);
                 out.push(10);
-                s.entries[slot].sval = text2;
+                let text2: Vec<u8> = Vec::new();
+                s.entries[slot].sval = sa_vec_u8_extend_packed(text2, PTR_BYTE_ADD(VEC_AS_PTR(&out), dstart), dend - dstart);
             };
         };
     };
