@@ -247,7 +247,13 @@ fn parse_i64_range(buf: &Vec<u8>, lo: u64, hi: u64) -> (bool, i64) {
 }
 
 fn parse_i64_full(a: &Vec<u8>) -> (bool, i64) {
-    return parse_i64_range(a, 0, len(a));
+    // Q: destructure and re-construct instead of returning the callee's
+    // shell directly. A direct forwarding return leaves BOTH functions
+    // ineligible for the caller-slot (sret) ABI, so every call paid a
+    // heap shell; this shape makes parse_i64_full's return a literal and
+    // parse_i64_range's call site a destructure.
+    let (ok, v) = parse_i64_range(a, 0, len(a));
+    return (ok, v);
 }
 
 // Append the decimal form of v to out. Value-threaded, see
