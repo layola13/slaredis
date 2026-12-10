@@ -1403,12 +1403,7 @@ fn g_flush_batch(job: *ConnJob) {
     (*req).ack = true;
     (*ctx).cmd_chan.send(req);
     let (dv, dcl) = (*req).done.recv();
-    let reps: Vec<Vec<u8>> = Vec::new();
-    let reps_i: u64 = 0;
-    while reps_i < len((*req).replies) {
-        reps.push(bytes_clone(&(*req).replies[reps_i]));
-        reps_i = reps_i + 1;
-    }
+    let reps = (*req).replies;
     (*req).replies = Vec::new();
     while len(reps) > 0 {
         let r = reps.remove(0);
@@ -1442,12 +1437,7 @@ fn g_emit(job: *ConnJob) {
     if len((*job).outsegs) == 0 {
         return;
     };
-    let parts: Vec<Vec<u8>> = Vec::new();
-    let parts_i: u64 = 0;
-    while parts_i < len((*job).outsegs) {
-        parts.push(bytes_clone(&(*job).outsegs[parts_i]));
-        parts_i = parts_i + 1;
-    }
+    let parts = (*job).outsegs;
     (*job).outsegs = Vec::new();
     let m = Box::into_raw(Box::new(IoOut { fd: (*job).stream, kind: IO_OUT_BYTES, parts: parts }));
     (*(*job).ctx).io_out.send(m);
@@ -1479,49 +1469,22 @@ fn g_conn_main(job: *ConnJob) {
     (*job).exited = true;
 }
 
-// Channel/Vec operations on job fields go through these helpers:
-// the pinned checker records a method call on a field place
-// ((*job).inbox.recv(), (*job).recycle.send(...),
-// (*(*job).req).batch.push(...)) as a partial move of the owner,
-// after which any later whole-owner use of `job` in the same
-// function (g_flush_batch(job), g_emit(job), ...) is rejected as
-// UseAfterMove; passing the pointer field itself by value
-// (g_inlinestats_reply((*job).ctx)) records the same way.
-// Inside a helper the operation is the last use of
-// the owner, so the caller's place tracking stays clean. Access
-// is through the job pointer only; no state changes shape.
-fn conn_ctx(job: *ConnJob) -> *SrvCtx {
-    return (*job).ctx;
-}
-
-fn conn_inbox_recv(job: *ConnJob) -> (*IoMsg, bool) {
-    return (*job).inbox.recv();
-}
-
-fn conn_recycle_send(job: *ConnJob, msg: *IoMsg) {
-    (*job).recycle.send(msg);
-}
-
-fn job_req_batch_push(job: *ConnJob, args: Vec<Vec<u8>>) {
-    (*(*job).req).batch.push(args);
-}
-
 // One connection cycle: wait for one inbox message (a data
 // chunk or the end-of-stream marker), run the exec pass over
 // everything buffered, flush, emit. Returns false when the
 // connection is finished (protocol-error close or the final
 // pass after end-of-stream).
 fn g_conn_step(job: *ConnJob) -> bool {
-        let (msg, mcl) = conn_inbox_recv(job);
+        let (msg, mcl) = (*job).inbox.recv();
         let is_eof: bool = (*msg).eof;
         if is_eof != true {
             // borrow the payload (do NOT move it out); append its
             // bytes into inbuf, then reset length and hand the
             // block back to the driver for reuse (item 1).
             let mlen = len((*msg).bytes);
-            (*job).inbuf = sa_vec_u8_extend_from_vec(bytes_clone(&(*job).inbuf), &(*msg).bytes, 0, mlen);
-            (*msg).bytes = Vec::new();
-            conn_recycle_send(job, msg);
+            (*job).inbuf = sa_vec_u8_extend_from_vec((*job).inbuf, &(*msg).bytes, 0, mlen);
+            VEC_SET_LEN((*msg).bytes, 0);
+            (*job).recycle.send(msg);
         };
         // Exec pass over everything buffered (also the final
         // pass on the end-of-stream marker: complete buffered
@@ -1568,8 +1531,7 @@ fn g_conn_step(job: *ConnJob) -> bool {
                     } else {
                         if g_is_inlinestats_command(&pr.args) {
                             g_flush_batch(job);
-                            let ictx = conn_ctx(job);
-                            g_seg_push(job, g_inlinestats_reply(ictx));
+                            g_seg_push(job, g_inlinestats_reply((*job).ctx));
                         } else {
                             let inl_ok = g_try_inline(job, &pr.args);
                             if inl_ok {
@@ -1577,7 +1539,7 @@ fn g_conn_step(job: *ConnJob) -> bool {
                             };
                             if inl_ok != true {
                                 (*(*job).ctx).inline_miss = (*(*job).ctx).inline_miss + 1;
-                                job_req_batch_push(job, g_clone_args(&pr.args));
+                                (*(*job).req).batch.push(g_clone_args(&pr.args));
                             };
                         };
                     };
@@ -1662,12 +1624,7 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
                     // poll loop flushed its staged records
                     // inside aof_rewrite before serializing).
                     if len((*st).cur_chunks) > 0 {
-                        let chc: Vec<Vec<u8>> = Vec::new();
-                        let chc_i: u64 = 0;
-                        while chc_i < len((*st).cur_chunks) {
-                            chc.push(bytes_clone(&(*st).cur_chunks[chc_i]));
-                            chc_i = chc_i + 1;
-                        }
+                        let chc = (*st).cur_chunks;
                         (*st).cur_chunks = Vec::new();
                         let okc = g_aof_append(st, chc);
                     };
@@ -1714,12 +1671,7 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
         };
     }
     if len((*st).cur_chunks) > 0 {
-        let chc2: Vec<Vec<u8>> = Vec::new();
-        let chc2_i: u64 = 0;
-        while chc2_i < len((*st).cur_chunks) {
-            chc2.push(bytes_clone(&(*st).cur_chunks[chc2_i]));
-            chc2_i = chc2_i + 1;
-        }
+        let chc2 = (*st).cur_chunks;
         (*st).cur_chunks = Vec::new();
         if (*ctx).aof_fsync == AOF_FSYNC_ALWAYS {
             // Group commit: defer this batch's done signal
@@ -1977,7 +1929,7 @@ fn g_aof_step(job: *AofJob) {
                         if stale != true {
                             let chi: u64 = 0;
                             while chi < len(mychunks) {
-                                let gb = bytes_clone(&(*job).gbuf);
+                                let gb = (*job).gbuf;
                                 (*job).gbuf = sa_vec_u8_extend_from_vec(gb, &mychunks[chi], 0, len(mychunks[chi]));
                                 chi = chi + 1;
                             }
@@ -2306,12 +2258,7 @@ fn g_io_drain_out(st: *IoSt) {
             let dc = (*st).slots[idx];
             if (*dc).dead != true {
                 if (*m).kind == IO_OUT_BYTES {
-                    let parts: Vec<Vec<u8>> = Vec::new();
-                    let parts_i: u64 = 0;
-                    while parts_i < len((*m).parts) {
-                        parts.push(bytes_clone(&(*m).parts[parts_i]));
-                        parts_i = parts_i + 1;
-                    }
+                    let parts = (*m).parts;
                     (*m).parts = Vec::new();
                     while len(parts) > 0 {
                         let seg = parts.remove(0);
@@ -2516,7 +2463,7 @@ fn g_io_read(st: *IoSt, dc: *DriverConn) {
         m = Box::into_raw(Box::new(IoMsg { bytes: Vec::new(), eof: false }));
     };
     // payload buffer retained; length was reset on recycle.
-    let mb = bytes_clone(&(*m).bytes);
+    let mb = (*m).bytes;
     let mb2 = sa_vec_u8_extend_packed(mb, bp, nread);
     (*m).bytes = mb2;
     (*m).eof = false;
