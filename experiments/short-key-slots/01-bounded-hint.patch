@@ -1,0 +1,217 @@
+diff --git a/scripts/verify_short_key_slot.py b/scripts/verify_short_key_slot.py
+new file mode 100644
+index 0000000..26efecd
+--- /dev/null
++++ b/scripts/verify_short_key_slot.py
+@@ -0,0 +1,85 @@
++#!/usr/bin/env python3
++"""Ordinary local regression for a slot hint: all data self-owned, no fault injection."""
++from pathlib import Path
++import argparse,concurrent.futures,contextlib,os,socket,subprocess,time
++p=argparse.ArgumentParser(description=__doc__)
++for n in ('asm','llvm','work-dir'):p.add_argument('--'+n,required=True,type=Path)
++args=p.parse_args();d=args.work_dir.resolve();d.mkdir(parents=True,exist_ok=False)
++bins={b:getattr(args,b).resolve(strict=True) for b in ('asm','llvm')}
++def frame(*xs):
++ a=[x if isinstance(x,bytes) else str(x).encode() for x in xs];return b'*%d\r\n'%len(a)+b''.join(b'$%d\r\n'%len(x)+x+b'\r\n' for x in a)
++def reply(f):
++ l=f.readline(65536);assert l.endswith(b'\r\n'),l;t=l[:1];a=l[1:-2]
++ if t in (b'+',b'-'):return (t,a)
++ if t==b':':return int(a)
++ if t==b'$':
++  n=int(a)
++  if n==-1:return None
++  assert 0<=n<=65536;k=f.read(n+2);assert len(k)==n+2 and k[-2:]==b'\r\n';return k[:-2]
++ if t==b'*':return [reply(f) for _ in range(int(a))]
++ raise ValueError(t)
++@contextlib.contextmanager
++def link(port):
++ with socket.create_connection(('127.0.0.1',port),timeout=5) as s, s.makefile('rb') as f:
++  def ask(*a):s.sendall(frame(*a));return reply(f)
++  def pipeline(xs):s.sendall(b''.join(frame(*z) for z in xs));return [reply(f) for z in xs]
++  yield ask,pipeline
++OK=(b'+',b'OK')
++def run(bin,b,model):
++ with socket.socket() as so:so.bind(('127.0.0.1',0));port=so.getsockname()[1]
++ env={k:v for k,v in os.environ.items() if not k.startswith(('SLAREDIS_','SA_TASK_'))};env.update(SLAREDIS_HOST='127.0.0.1',SLAREDIS_PORT=str(port),SA_POLICY_ALLOW_ALL='1');
++ if model=='poll':env['SLAREDIS_LOOP_MODEL']='poll'
++ with (d/(b+'-'+model+'.log')).open('w') as log:
++  q=subprocess.Popen([str(bin)],cwd=d,env=env,stdout=log,stderr=log)
++  try:
++   for _ in range(120):
++    if q.poll() is not None:raise RuntimeError('server exit')
++    try:
++     with link(port) as (ask,_):assert ask('PING')==(b'+',b'PONG');break
++    except ConnectionError:time.sleep(.015)
++   else:raise RuntimeError('startup')
++   with link(port) as (z,pipe):
++    keys=[b'',b'a\x00b',b'fixedaaaaaaaaaaa',b'fixedaaaaaaaaaab',b'1'*31,b'2'*32,b'3'*33,b'4'*127]
++    for i,k in enumerate(keys):assert z('SET',k,str(i))==OK
++    for j in range(12):
++     order=keys[::-1] if j%2 else keys
++     for k in order:
++      i=keys.index(k);assert pipe([('GET',k)]*3)==[str(i).encode()]*3
++    # Same existing slot, changed value then type; cached reads must report present type.
++    assert z('SET','type','5')==OK and z('GET','type')==b'5' and z('GET','type')==b'5'
++    assert z('DEL','type')==1 and z('RPUSH','type','item')==1
++    err=z('GET','type');assert err[0]==b'-' and err[1].startswith(b'WRONGTYPE')
++    assert z('SET','type','7')==OK and z('INCR','type')==8 and z('DECR','type')==7
++    # Tombstoned slot may be immediately reused by a different equal-length key.
++    for i in range(160):
++     a=f'cyclea:{i:04d}';bb=f'cycleb:{i:04d}';assert z('SET',a,'11')==OK and pipe([('GET',a)]*2)==[b'11']*2
++     assert z('DEL',a)==1 and z('SET',bb,'22')==OK and z('GET',a) is None
++     assert z('INCR',bb)==23 and z('GET',bb)==b'23' and z('DEL',bb)==1
++    # Revalidate TTL under original lock both before deadline and after expiration / recreation.
++    assert z('SET','ttl-owned','41','PX','180')==OK and pipe([('GET','ttl-owned')]*4)==[b'41']*4
++    ttl=z('PTTL','ttl-owned');assert 0<ttl<=180,ttl;time.sleep(.27)
++    assert z('GET','ttl-owned') is None and z('INCR','ttl-owned')==1 and z('PTTL','ttl-owned')==-1 and z('GET','ttl-owned')==b'1'
++    # 160 inserted rows, 112 retired; later rows remain correct across normal compacting sweep.
++    for j in range(10):
++     xs=[('SET',f'compact:{i:04d}',str(i)) for i in range(j*16,j*16+16)];assert pipe(xs)==[OK]*16
++    for j in range(7):
++     xs=[('DEL',f'compact:{i:04d}') for i in range(j*16,j*16+16)];assert pipe(xs)==[1]*16
++    time.sleep(.32)
++    assert pipe([('GET',f'compact:{i:04d}') for i in range(112)])==[None]*112
++    assert pipe([('GET',f'compact:{i:04d}') for i in range(112,160)])==[str(i).encode() for i in range(112,160)]
++    assert z('SET','parallel-shared','0')==OK
++    def client(lane):
++     with link(port) as (_,p):
++      got=[]
++      for j in range(16):got+=p([('INCR','parallel-shared')]*16)
++      assert all(a<b for a,b in zip(got,got[1:]));return got
++    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
++     values=sum(pool.map(client,range(4)),[]);assert sorted(values)==list(range(1,1025))
++    assert z('GET','parallel-shared')==b'1024' and z('PING')==(b'+',b'PONG')
++    print('PASS',b,model,'short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter',flush=True)
++  finally:
++   if q.poll() is None:q.terminate()
++   try:q.wait(timeout=5)
++   except subprocess.TimeoutExpired:q.kill();q.wait()
++for b in ('asm','llvm'):
++ for m in ('poll','default'):run(bins[b],b,m)
+diff --git a/src/store.sla b/src/store.sla
+index 62ef518..6729e04 100644
+--- a/src/store.sla
++++ b/src/store.sla
+@@ -127,6 +127,9 @@ struct Store {
+     // R5: per-process SipHash keys (hash-flooding resistance).
+     hash_k0: u64,
+     hash_k1: u64,
++    // Numeric hint only. Never holds a key/frame pointer or an authority bit.
++    // A slot is read under the same store lock as the canonical lookup.
++    view_hint_plus_one: u64,
+ }
+ 
+ fn entry_blank(key: &Vec<u8>, key_hash: u64, kind: u8) -> Entry {
+@@ -180,6 +183,7 @@ fn store_new() -> Store {
+         sweep_cursor: 0,
+         hash_k0: hk0,
+         hash_k1: hk1,
++        view_hint_plus_one: 0,
+     };
+ }
+ 
+@@ -771,6 +775,7 @@ fn fh_discard(s: &Store, slot: u64) {
+ // kept (harmless; the slot is reused or compacted later). The
+ // key leaves the B1 index and the slot joins the free-slot heap.
+ fn entry_tombstone(s: &Store, i: u64) {
++    s.view_hint_plus_one = 0;
+     if s.entries[i].kind == KIND_DEAD {
+         return;
+     };
+@@ -981,6 +986,7 @@ fn store_find(s: &Store, key: &Vec<u8>, key_hash: u64, now_ms: i64) -> i64 {
+ // key (growing/rehashing first when the load factor demands)
+ // and the claimed slot leaves the free-slot heap.
+ fn store_insert_at(s: &Store, key: &Vec<u8>, key_hash: u64, kind: u8, dead: i64) -> i64 {
++    s.view_hint_plus_one = 0;
+     idx_ensure(s);
+     if dead >= 0 {
+         let d: u64 = dead as u64;
+@@ -1006,6 +1012,7 @@ fn store_insert_at(s: &Store, key: &Vec<u8>, key_hash: u64, kind: u8, dead: i64)
+ // one call; the cell it writes names the slot the entry is
+ // about to occupy, and nothing reads the index in between.
+ fn store_insert_at_owned(s: &Store, key: Vec<u8>, key_hash: u64, kind: u8, dead: i64) -> i64 {
++    s.view_hint_plus_one = 0;
+     idx_ensure(s);
+     if dead >= 0 {
+         let d: u64 = dead as u64;
+@@ -1235,6 +1242,7 @@ fn store_sweep(s: &Store, now_ms: i64) -> u64 {
+                 };
+                 j = j + 1;
+             }
++            s.view_hint_plus_one = 0;
+             s.entries = fresh;
+             s.dead_count = 0;
+             // Compaction renumbered every entry: the free-slot
+diff --git a/src/view.sla b/src/view.sla
+index 08830b9..84ea93b 100644
+--- a/src/view.sla
++++ b/src/view.sla
+@@ -319,6 +319,38 @@ fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u6
+     return (fs_idx, fs_d);
+ }
+ 
++// For a recently resolved short key compare the complete current entry, under
++// the existing store serialization. The hint is only a slot number, never
++// an address. Structural changes clear it, and no cached hash, type, TTL,
++// or value is trusted. A live hit's free-slot and insertion-hash outputs
++// are deliberately unused by all three callers; every miss uses the original
++// keyed lookup, including its lazy expiry/tombstone effects.
++fn view_resolve_slot(s: &Store, buf: &Vec<u8>, off: u64, n: u64, now_ms: i64) -> (i64, i64, u64) {
++    if n <= 32 {
++        let hp: u64 = s.view_hint_plus_one;
++        if hp > 0 {
++            let h: u64 = hp - 1;
++            if h < len(s.entries) {
++                if s.entries[h].kind != KIND_DEAD {
++                    if view_eq_vec(&s.entries[h].key, buf, off, n) {
++                        if entry_expired(s, h, now_ms) != true {
++                            return (h as i64, -1, 0u64);
++                        };
++                    };
++                };
++            };
++        };
++    };
++    let kh: u64 = view_hash(buf, off, n, s.hash_k0, s.hash_k1);
++    let (idx, dead) = store_find_slot_view(s, buf, off, n, kh, now_ms);
++    if n <= 32 {
++        if idx >= 0 {
++            s.view_hint_plus_one = (idx as u64) + 1;
++        };
++    };
++    return (idx, dead, kh);
++}
++
+ // ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
+ 
+ // Shape rule (D3, probes/hark_p2.sla / hark_p3.sla): a by-value
+@@ -333,7 +365,7 @@ fn vcmd_get(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+     } else {
+         let ko: u64 = view_off(vp, 1);
+         let kl: u64 = view_len(vp, 1);
+-        let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl, s.hash_k0, s.hash_k1), now_ms);
++        let (idx, _dead, _hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
+         if idx < 0 {
+             out = resp_nil(out);
+         } else {
+@@ -351,8 +383,7 @@ fn vcmd_get(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+ fn vcmd_set(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+-    let hash: u64 = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
+-    let (idx, dead) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++    let (idx, dead, hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
+     let val: Vec<u8> = view_copy(buf, view_off(vp, 2), view_len(vp, 2));
+     let slot: u64 = 0;
+     if idx >= 0 {
+@@ -376,8 +407,7 @@ const VERR_OVERFLOW: u64 = 3;
+ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, vp: &ViewParse, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+-    let hash: u64 = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
+-    let (idx0, dead0) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++    let (idx0, dead0, hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
+     let verr: u64 = VERR_NONE;
+     let cur: i64 = 0;
+     if idx0 >= 0 {

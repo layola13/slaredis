@@ -1,0 +1,204 @@
+diff --git a/src/store.sla b/src/store.sla
+index 6729e04..d3977a3 100644
+--- a/src/store.sla
++++ b/src/store.sla
+@@ -130,6 +130,8 @@ struct Store {
+     // Numeric hint only. Never holds a key/frame pointer or an authority bit.
+     // A slot is read under the same store lock as the canonical lookup.
+     view_hint_plus_one: u64,
++    // -1 = preceding probe missed, 0 = normal, positive = bounded skip count.
++    view_hint_backoff: i64,
+ }
+ 
+ fn entry_blank(key: &Vec<u8>, key_hash: u64, kind: u8) -> Entry {
+@@ -184,6 +186,7 @@ fn store_new() -> Store {
+         hash_k0: hk0,
+         hash_k1: hk1,
+         view_hint_plus_one: 0,
++        view_hint_backoff: 0,
+     };
+ }
+ 
+@@ -776,6 +779,7 @@ fn fh_discard(s: &Store, slot: u64) {
+ // key leaves the B1 index and the slot joins the free-slot heap.
+ fn entry_tombstone(s: &Store, i: u64) {
+     s.view_hint_plus_one = 0;
++    s.view_hint_backoff = 0;
+     if s.entries[i].kind == KIND_DEAD {
+         return;
+     };
+@@ -987,6 +991,7 @@ fn store_find(s: &Store, key: &Vec<u8>, key_hash: u64, now_ms: i64) -> i64 {
+ // and the claimed slot leaves the free-slot heap.
+ fn store_insert_at(s: &Store, key: &Vec<u8>, key_hash: u64, kind: u8, dead: i64) -> i64 {
+     s.view_hint_plus_one = 0;
++    s.view_hint_backoff = 0;
+     idx_ensure(s);
+     if dead >= 0 {
+         let d: u64 = dead as u64;
+@@ -1013,6 +1018,7 @@ fn store_insert_at(s: &Store, key: &Vec<u8>, key_hash: u64, kind: u8, dead: i64)
+ // about to occupy, and nothing reads the index in between.
+ fn store_insert_at_owned(s: &Store, key: Vec<u8>, key_hash: u64, kind: u8, dead: i64) -> i64 {
+     s.view_hint_plus_one = 0;
++    s.view_hint_backoff = 0;
+     idx_ensure(s);
+     if dead >= 0 {
+         let d: u64 = dead as u64;
+@@ -1243,6 +1249,7 @@ fn store_sweep(s: &Store, now_ms: i64) -> u64 {
+                 j = j + 1;
+             }
+             s.view_hint_plus_one = 0;
++            s.view_hint_backoff = 0;
+             s.entries = fresh;
+             s.dead_count = 0;
+             // Compaction renumbered every entry: the free-slot
+diff --git a/src/view.sla b/src/view.sla
+index 84ea93b..50b2971 100644
+--- a/src/view.sla
++++ b/src/view.sla
+@@ -319,36 +319,52 @@ fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u6
+     return (fs_idx, fs_d);
+ }
+ 
+-// For a recently resolved short key compare the complete current entry, under
+-// the existing store serialization. The hint is only a slot number, never
+-// an address. Structural changes clear it, and no cached hash, type, TTL,
+-// or value is trusted. A live hit's free-slot and insertion-hash outputs
+-// are deliberately unused by all three callers; every miss uses the original
+-// keyed lookup, including its lazy expiry/tombstone effects.
+-fn view_resolve_slot(s: &Store, buf: &Vec<u8>, off: u64, n: u64, now_ms: i64) -> (i64, i64, u64) {
+-    if n <= 32 {
+-        let hp: u64 = s.view_hint_plus_one;
+-        if hp > 0 {
+-            let h: u64 = hp - 1;
+-            if h < len(s.entries) {
+-                if s.entries[h].kind != KIND_DEAD {
++// Only a scalar slot hint, never a borrowed key or a cached authorization.
++// Two failed probes in a row trigger a short cooldown. Re-reading the same
++// current key under the original store lock must pass exact byte equality
++// and current expiry. On any miss the caller runs its unchanged canonical
++// hash + lookup (including lazy expiry and insertion slot results).
++fn view_recent_slot(s: &Store, buf: &Vec<u8>, off: u64, n: u64, now_ms: i64) -> i64 {
++    let hp: u64 = s.view_hint_plus_one;
++    if hp == 0 {
++        return -1;
++    };
++    let budget: i64 = s.view_hint_backoff;
++    if budget > 0 {
++        s.view_hint_backoff = budget - 1;
++        return -1;
++    };
++    let h: u64 = hp - 1;
++    if h < len(s.entries) {
++        if s.entries[h].kind != KIND_DEAD {
++            if len(s.entries[h].key) == n {
++                let maybe: bool = true;
++                if n > 0 {
++                    // Ordinary unequal keys often differ at the last byte.
++                    // This can only reject; acceptance always compares all bytes.
++                    if s.entries[h].key[n - 1] != buf[off + n - 1] {
++                        maybe = false;
++                    };
++                };
++                if maybe {
+                     if view_eq_vec(&s.entries[h].key, buf, off, n) {
+                         if entry_expired(s, h, now_ms) != true {
+-                            return (h as i64, -1, 0u64);
++                            if budget != 0 {
++                                s.view_hint_backoff = 0;
++                            };
++                            return h as i64;
+                         };
+                     };
+                 };
+             };
+         };
+     };
+-    let kh: u64 = view_hash(buf, off, n, s.hash_k0, s.hash_k1);
+-    let (idx, dead) = store_find_slot_view(s, buf, off, n, kh, now_ms);
+-    if n <= 32 {
+-        if idx >= 0 {
+-            s.view_hint_plus_one = (idx as u64) + 1;
+-        };
++    if budget < 0 {
++        s.view_hint_backoff = 7;
++    } else {
++        s.view_hint_backoff = -1;
+     };
+-    return (idx, dead, kh);
++    return -1;
+ }
+ 
+ // ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
+@@ -365,7 +381,21 @@ fn vcmd_get(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+     } else {
+         let ko: u64 = view_off(vp, 1);
+         let kl: u64 = view_len(vp, 1);
+-        let (idx, _dead, _hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
++        let idx: i64 = -1;
++        let _hash: u64 = 0;
++        if kl <= 32 {
++            idx = view_recent_slot(s, buf, ko, kl, now_ms);
++        };
++        if idx < 0 {
++            _hash = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
++            let (actual, _available) = store_find_slot_view(s, buf, ko, kl, _hash, now_ms);
++            idx = actual;
++            if kl <= 32 {
++                if actual >= 0 {
++                    s.view_hint_plus_one = (actual as u64) + 1;
++                };
++            };
++        };
+         if idx < 0 {
+             out = resp_nil(out);
+         } else {
+@@ -383,7 +413,23 @@ fn vcmd_get(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+ fn vcmd_set(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+-    let (idx, dead, hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
++    let idx: i64 = -1;
++    let dead: i64 = -1;
++    let hash: u64 = 0;
++    if kl <= 32 {
++        idx = view_recent_slot(s, buf, ko, kl, now_ms);
++    };
++    if idx < 0 {
++        hash = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
++        let (actual, available) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++        idx = actual;
++        dead = available;
++        if kl <= 32 {
++            if actual >= 0 {
++                s.view_hint_plus_one = (actual as u64) + 1;
++            };
++        };
++    };
+     let val: Vec<u8> = view_copy(buf, view_off(vp, 2), view_len(vp, 2));
+     let slot: u64 = 0;
+     if idx >= 0 {
+@@ -407,7 +453,23 @@ const VERR_OVERFLOW: u64 = 3;
+ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, vp: &ViewParse, delta: i64, now_ms: i64, out: Vec<u8>) -> Vec<u8> {
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+-    let (idx0, dead0, hash) = view_resolve_slot(s, buf, ko, kl, now_ms);
++    let idx0: i64 = -1;
++    let dead0: i64 = -1;
++    let hash: u64 = 0;
++    if kl <= 32 {
++        idx0 = view_recent_slot(s, buf, ko, kl, now_ms);
++    };
++    if idx0 < 0 {
++        hash = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
++        let (actual, available) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++        idx0 = actual;
++        dead0 = available;
++        if kl <= 32 {
++            if actual >= 0 {
++                s.view_hint_plus_one = (actual as u64) + 1;
++            };
++        };
++    };
+     let verr: u64 = VERR_NONE;
+     let cur: i64 = 0;
+     if idx0 >= 0 {

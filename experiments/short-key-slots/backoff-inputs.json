@@ -1,0 +1,154 @@
+{
+  "candidate_inputs": {
+    "inputs": {
+      "old_asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "new_asm": "817390de4bc18e96d63dd0f30ae467cc56ddb56a44098ecdeb3ed8418ff4b16a",
+      "old_llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+      "new_llvm": "f77b9fdbc1ff86ab590aeaf2054a9ba0a2d3c58c5d3fc93f37548e0d88d0a9c2",
+      "redis-benchmark": "45ca0f3dab87d0205c5c7b503ee40fd6020e736f49358fb9f7c6afcf04311123",
+      "sci_driver": "fd355b62d4bfc170a0bb890418e761318d76ba976c25799fd94dd3a20388eb09"
+    },
+    "kernel": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "order": [
+      [
+        0,
+        1,
+        3,
+        2
+      ],
+      [
+        1,
+        2,
+        0,
+        3
+      ],
+      [
+        2,
+        3,
+        1,
+        0
+      ],
+      [
+        3,
+        0,
+        2,
+        1
+      ]
+    ],
+    "requests": 100000
+  },
+  "products": {
+    "asm": "817390de4bc18e96d63dd0f30ae467cc56ddb56a44098ecdeb3ed8418ff4b16a",
+    "llvm": "f77b9fdbc1ff86ab590aeaf2054a9ba0a2d3c58c5d3fc93f37548e0d88d0a9c2",
+    "redis.sa": "1e18e85d8a1ee5245fd7d07dc23ad2e24d830d3f4ebeb41bdfbd3648399e5d43"
+  },
+  "locality_inputs": {
+    "verified_inputs": {
+      "old_asm": [
+        {
+          "origin_sha256": "ac8de25b4476ebd3e9a5fd737141eecd5f91b4357303cdcad1dba1f4d5053f08",
+          "text_sha256": "688b01ed814379ed291a8d3c672e3d087698382f9b911456e07fc79d1274f8d1",
+          "relocations": 7447
+        }
+      ],
+      "old_llvm": [
+        {
+          "origin_sha256": "53c5bd407cbe27f44a348ae3de942558f014a0ca539b988a0f0bb465264ff452",
+          "text_sha256": "b67cd3a91c5e4ae19cbd088f07e2a25dbdf101a55de59fe5f9df0f80599a9e59",
+          "relocations": 2055
+        },
+        {
+          "origin_sha256": "8347480ea3b199522dc85b32a0cc989e7fa378b90da09fe0a5db73c98a5cbf25",
+          "text_sha256": "f46e2cae71bfb7a6c457152ce94289358cf41e0f8808823b3d6095ebf5bf0c20",
+          "relocations": 2558
+        },
+        {
+          "origin_sha256": "bbfcbdae984c82030989babc1fa1c8a4bee48173744bc2015141d68e86b55435",
+          "text_sha256": "fa6e745ce90ab367be8295489be41eea2567c739e90d05d086817c4eca8a5f3c",
+          "relocations": 2306
+        },
+        {
+          "origin_sha256": "e9f203a2338a4cc2a793d4080ec04cb75295094f65ae0318a8b046825c1642bf",
+          "text_sha256": "51fe81fedc0ca90c9f742923ab57955911ca72861ee5a17a9a14f01d732a14ab",
+          "relocations": 2131
+        }
+      ],
+      "new_asm": [
+        {
+          "origin_sha256": "39216ec89449360b5568b51650295ff80c4d7d584fde64478768cadc54ae9ac2",
+          "text_sha256": "662b67407c18129594b723ad6aae4ed0d92f91bf1a1f3e57c2aca0dbf3f087c3",
+          "relocations": 7447
+        }
+      ],
+      "new_llvm": [
+        {
+          "origin_sha256": "6e6564d04841d1861d1429b8c58524be1d2ca9b6cccfc7210f4cba36e788483d",
+          "text_sha256": "65d373d0077de4277d9f3049869166dfddf1f5152f893483e394db76689bb694",
+          "relocations": 2378
+        },
+        {
+          "origin_sha256": "42ba597e4a89c1f7143066f00d0585b4d20c47603f8fac51807c22bb16c98800",
+          "text_sha256": "13794cb7a9134af58b49103121fffd6ff20c36f6349e2ce49c3c4ca8b6c6e51b",
+          "relocations": 2067
+        },
+        {
+          "origin_sha256": "9c03c02f5a78a93d36ed50578ec4930b25b5be2195f96d9455525f478f3e4d8d",
+          "text_sha256": "4d920c0436bd50bbd81ccd5e8f2ab4efd164e3219669a3b6f8c8f5a10001a8db",
+          "relocations": 1988
+        },
+        {
+          "origin_sha256": "5d9d65d22946cfcff7fc92512a921e06b03193f0b680c430226a99715f4abfc3",
+          "text_sha256": "90f3be6f6b3116ab8228f397ba2c42eccd4bf8ddbb58ab215c0b736f9fc57164",
+          "relocations": 2627
+        }
+      ]
+    },
+    "binaries": {
+      "old_asm": "a5020be7532756bcc0d38556fa361b774636bb2490598cc395923ec84dc382a8",
+      "old_llvm": "22607e0f48b1810dc01d74083ebfe62bfcd3d252473a7cedc908114379edfb91",
+      "new_asm": "604b6bada6979f2a9487d0fc79d74068c56e83330db94a9bf85acf5532029b84",
+      "new_llvm": "e88807719927f314622edc3b10395ced55f858109f336d5558da74824d941d44"
+    }
+  },
+  "ordinary_server": [
+    "PASS asm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS asm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter"
+  ],
+  "normal_aof": [
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process"
+  ],
+  "calls": [
+    "original,one-short-GET,4096,4096,4096",
+    "original,two-short-rotate-GET,4096,4096,4096",
+    "original,32-short-rotate-GET,4096,4096,4096",
+    "original,one-long-GET,4096,4096,4096",
+    "original,one-short-INCR,4096,4096,4096",
+    "original,post-compact-first-real-lookup-then-repeat,2,2,2",
+    "candidate,one-short-GET,4096,0,0",
+    "candidate,two-short-rotate-GET,4096,4096,4096",
+    "candidate,32-short-rotate-GET,4096,4096,4096",
+    "candidate,one-long-GET,4096,4096,4096",
+    "candidate,one-short-INCR,4096,0,0",
+    "candidate,post-compact-first-real-lookup-then-repeat,2,1,1"
+  ],
+  "patches": {
+    "01-bounded-hint.patch": "62a001d720815e24dafc30948a90e9c155e0391928c8477b4362ec2af55236c7",
+    "02-miss-backoff.patch": "c404d568757dcaaf6ec32a08be98891e92a6227640977bbb8f7fe332e647852d"
+  }
+}
