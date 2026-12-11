@@ -17,3 +17,15 @@ Re-run `tests/borrowed_command_fixtures.py`, `tests/queued_argv_lifetime.py`, an
 | INCR | 109.5%, 3/4 | 74.5% (65.4–87.0), 1/4 | 3.567 / 3.319 / 2.851 |
 
 [48 original arms](queued-dispatch-arms.csv) · [Exact hashes and arm order](queued-dispatch-inputs.json). Fresh servers, 800 warmup + 1M measured per arm, c50/P16, server CPUs 0–6 and client CPU 8, default carriers, four balanced complete rounds per command. All client/server exit and exact postcondition checks passed, not a payload audit of each timed request. A prior interrupted window produced only ten complete arms and was **excluded entirely** before rerunning the same four-arm protocol. Absolute GET throughput was much less decisive than SET; the paired baseline is important. The stronger previous 3M confirmation belongs only to the earlier product. These results justify saving the candidate for further testing, **not** declaring stable 80%, native parity, or a merge.
+
+## Longer paired confirmation on the current exact product
+
+Six alternating rounds per command, the default goroutine server on CPUs 0–6 and client on CPU 8, c50/P16, 800 warmup and 3,000,000 timed requests per fresh process. Each of 36 client runs and final controls passed (3,000,800 after each INCR); no sampling, build or diagnostic overlapped the timed window. This is the new application against its own same-source LLVM, not the original application or native Redis.
+
+| Command | Paired ASM / LLVM median (range) | Rounds ≥80% | Median req/s ASM / LLVM | Median p99 ms ASM / LLVM |
+|---|---:|---:|---:|---:|
+| SET | 79.5% (71.8–100.1) | 3/6 | 422,716 / 544,990 | 3.579 / 3.503 |
+| GET | 85.0% (68.7–95.7) | 4/6 | 476,536 / 554,869 | 3.199 / 3.091 |
+| INCR | 80.1% (76.4–93.1) | 3/6 | 432,921 / 538,374 | 3.735 / 3.471 |
+
+[Raw results from every longer arm](queued-dispatch-confirmation.csv). A point median at or slightly over 80% is not stable if several pairs still miss; consider tails independently. Do not mix ratios between the different short and long windows or declare overall parity. Re-run using the previous stage's six-pair recipe with these new exact executables.
