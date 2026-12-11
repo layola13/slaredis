@@ -1,0 +1,94 @@
+diff --git a/src/view.sla b/src/view.sla
+index 08830b9..70bd52d 100644
+--- a/src/view.sla
++++ b/src/view.sla
+@@ -319,6 +319,44 @@ fn store_find_slot_view(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u6
+     return (fs_idx, fs_d);
+ }
+ 
++// View commands need the found entry index, never the insertion bucket.
++// Keep the full bounded keyed probe, comparison, and expiry effects. Only a
++// genuinely absent SET/INCR needs the free-entry heap; the caller obtains
++// that minimum under the same store lock, immediately before insertion.
++// Keep the old tuple-returning helpers for any existing internal consumers.
++fn view_find_present(s: &Store, buf: &Vec<u8>, off: u64, n: u64, key_hash: u64, now_ms: i64) -> i64 {
++    let cap: u64 = len(s.index);
++    if cap == 0 {
++        return -1;
++    };
++    let mask: u64 = cap - 1;
++    let pos: u64 = idx_mix(key_hash) & mask;
++    let steps: u64 = 0;
++    while steps < cap {
++        let cell: i64 = s.index[pos];
++        if cell == 0 {
++            return -1;
++        };
++        if cell != IDX_TOMB {
++            let i: u64 = (cell - 1) as u64;
++            if s.entries[i].kind != KIND_DEAD {
++                if s.entries[i].key_hash == key_hash {
++                    if view_eq_vec(&s.entries[i].key, buf, off, n) {
++                        if entry_expired(s, i, now_ms) {
++                            entry_tombstone(s, i);
++                            return -1;
++                        };
++                        return i as i64;
++                    };
++                };
++            };
++        };
++        pos = (pos + 1) & mask;
++        steps = steps + 1;
++    }
++    return -1;
++}
++
+ // ---- hot commands on views (semantics = cmd_get / cmd_set_owned / incr_by) ----
+ 
+ // Shape rule (D3, probes/hark_p2.sla / hark_p3.sla): a by-value
+@@ -333,7 +371,7 @@ fn vcmd_get(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+     } else {
+         let ko: u64 = view_off(vp, 1);
+         let kl: u64 = view_len(vp, 1);
+-        let (idx, _dead) = store_find_slot_view(s, buf, ko, kl, view_hash(buf, ko, kl, s.hash_k0, s.hash_k1), now_ms);
++        let idx: i64 = view_find_present(s, buf, ko, kl, view_hash(buf, ko, kl, s.hash_k0, s.hash_k1), now_ms);
+         if idx < 0 {
+             out = resp_nil(out);
+         } else {
+@@ -352,7 +390,7 @@ fn vcmd_set(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+     let hash: u64 = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
+-    let (idx, dead) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++    let idx: i64 = view_find_present(s, buf, ko, kl, hash, now_ms);
+     let val: Vec<u8> = view_copy(buf, view_off(vp, 2), view_len(vp, 2));
+     let slot: u64 = 0;
+     if idx >= 0 {
+@@ -360,7 +398,7 @@ fn vcmd_set(s: &Store, buf: &Vec<u8>, vp: &ViewParse, now_ms: i64, out: Vec<u8>)
+         entry_reset(s, slot, KIND_STRING);
+     } else {
+         let key: Vec<u8> = view_copy(buf, ko, kl);
+-        slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead) as u64;
++        slot = store_insert_at_owned(s, key, hash, KIND_STRING, fh_peek(s)) as u64;
+     };
+     s.entries[slot].sval = val;
+     s.entries[slot].expire_ms = 0;
+@@ -377,7 +415,7 @@ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, vp: &ViewParse, delta: i64, now_ms: i6
+     let ko: u64 = view_off(vp, 1);
+     let kl: u64 = view_len(vp, 1);
+     let hash: u64 = view_hash(buf, ko, kl, s.hash_k0, s.hash_k1);
+-    let (idx0, dead0) = store_find_slot_view(s, buf, ko, kl, hash, now_ms);
++    let idx0: i64 = view_find_present(s, buf, ko, kl, hash, now_ms);
+     let verr: u64 = VERR_NONE;
+     let cur: i64 = 0;
+     if idx0 >= 0 {
+@@ -418,7 +456,7 @@ fn vcmd_incr_by(s: &Store, buf: &Vec<u8>, vp: &ViewParse, delta: i64, now_ms: i6
+                     slot = idx0 as u64;
+                 } else {
+                     let key: Vec<u8> = view_copy(buf, ko, kl);
+-                    slot = store_insert_at_owned(s, key, hash, KIND_STRING, dead0) as u64;
++                    slot = store_insert_at_owned(s, key, hash, KIND_STRING, fh_peek(s)) as u64;
+                 };
+                 // N: format once into the reply buffer, then copy just
+                 // the digit span into sval. Replaces a scratch text Vec

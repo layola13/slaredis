@@ -1,0 +1,226 @@
+{
+  "pinned_base": "7e63f7d40c142ad6119fbc6bb8b91f175e1a628f",
+  "candidate_local_commit": "d6f54ef398235c7bd06c907b54eac337df160bc7",
+  "candidate_tree": "13e16bdb00ae56054143198eac1e1e642fa7f56a",
+  "products": {
+    "redis.sa": "2bfa64e8a04e7c8511b2a3895a304e78e5093a3a60d31a8fd583453f03f7cce7",
+    "asm": "79847d1a3c8df63a853cdb835dbdd26cacc3e4c5641f2907e053ca805a9bfde2",
+    "llvm": "b8cb20c0b9ef996697b00ace488c4092e08e171687a3364130a0a15581b3fe1c"
+  },
+  "patch_sha256": "d58c0ec3ae1ea6afdf6c302d22f77335cf1860dd42ac541be016bd2b0d0ec116",
+  "service": {
+    "inputs": {
+      "old_asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "new_asm": "79847d1a3c8df63a853cdb835dbdd26cacc3e4c5641f2907e053ca805a9bfde2",
+      "old_llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+      "new_llvm": "b8cb20c0b9ef996697b00ace488c4092e08e171687a3364130a0a15581b3fe1c",
+      "redis-benchmark": "45ca0f3dab87d0205c5c7b503ee40fd6020e736f49358fb9f7c6afcf04311123",
+      "sci_driver": "fd355b62d4bfc170a0bb890418e761318d76ba976c25799fd94dd3a20388eb09"
+    },
+    "kernel": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "order": [
+      [
+        0,
+        1,
+        3,
+        2
+      ],
+      [
+        1,
+        2,
+        0,
+        3
+      ],
+      [
+        2,
+        3,
+        1,
+        0
+      ],
+      [
+        3,
+        0,
+        2,
+        1
+      ]
+    ],
+    "requests": 100000
+  },
+  "locality": {
+    "verified_inputs": {
+      "old_asm": [
+        {
+          "origin_sha256": "ac8de25b4476ebd3e9a5fd737141eecd5f91b4357303cdcad1dba1f4d5053f08",
+          "text_sha256": "688b01ed814379ed291a8d3c672e3d087698382f9b911456e07fc79d1274f8d1",
+          "relocations": 7447
+        }
+      ],
+      "old_llvm": [
+        {
+          "origin_sha256": "53c5bd407cbe27f44a348ae3de942558f014a0ca539b988a0f0bb465264ff452",
+          "text_sha256": "b67cd3a91c5e4ae19cbd088f07e2a25dbdf101a55de59fe5f9df0f80599a9e59",
+          "relocations": 2055
+        },
+        {
+          "origin_sha256": "8347480ea3b199522dc85b32a0cc989e7fa378b90da09fe0a5db73c98a5cbf25",
+          "text_sha256": "f46e2cae71bfb7a6c457152ce94289358cf41e0f8808823b3d6095ebf5bf0c20",
+          "relocations": 2558
+        },
+        {
+          "origin_sha256": "bbfcbdae984c82030989babc1fa1c8a4bee48173744bc2015141d68e86b55435",
+          "text_sha256": "fa6e745ce90ab367be8295489be41eea2567c739e90d05d086817c4eca8a5f3c",
+          "relocations": 2306
+        },
+        {
+          "origin_sha256": "e9f203a2338a4cc2a793d4080ec04cb75295094f65ae0318a8b046825c1642bf",
+          "text_sha256": "51fe81fedc0ca90c9f742923ab57955911ca72861ee5a17a9a14f01d732a14ab",
+          "relocations": 2131
+        }
+      ],
+      "new_asm": [
+        {
+          "origin_sha256": "4c18755724301a0a72067d05a295d44a20cbc835b606230d56a0228779893299",
+          "text_sha256": "33e39d8c60912d6c9aecab9fc2ac4480c915ee17372d97dc0bff0d2e4b491a91",
+          "relocations": 7407
+        }
+      ],
+      "new_llvm": [
+        {
+          "origin_sha256": "56739f95df332b66db8aea6116f2fd269d863b2451ae2e0a2847f09e3695e5a2",
+          "text_sha256": "390c899256613239afd4678c2fd42792e50570fbb0a7d98e20350c8a4dcbdabb",
+          "relocations": 2370
+        },
+        {
+          "origin_sha256": "b8cbfcb8be81271e7a508e973e99009cfb9c62760477b7d26e050dcd3c515073",
+          "text_sha256": "dbad2a33ff9ba1366ffe925a4a7c3418c4da4bd5ca18676a5f73f51931f58462",
+          "relocations": 2055
+        },
+        {
+          "origin_sha256": "5d4ddff3221c39b7ed96bbcf686b0b22f5152b2e444c5ab7d7fbb39dbdd24d6d",
+          "text_sha256": "f3fd7d430712b8212e3f9a750045a6d16b594ad8118b2430e1db6f82e8a2d6d9",
+          "relocations": 1983
+        },
+        {
+          "origin_sha256": "18c909f10500576732f02938855905f3eb6d2551c31cbf0219d590812169bf5b",
+          "text_sha256": "726d1b82b6a64b1624cc74c5271b8a5fbf74c352c40b7d6519e136dd0cdfebfb",
+          "relocations": 2612
+        }
+      ]
+    },
+    "binaries": {
+      "old_asm": "a5020be7532756bcc0d38556fa361b774636bb2490598cc395923ec84dc382a8",
+      "old_llvm": "22607e0f48b1810dc01d74083ebfe62bfcd3d252473a7cedc908114379edfb91",
+      "new_asm": "fcfaff6f6b4eba9711fed112333ffce3434377c9f11be841781ae1709cfefb3c",
+      "new_llvm": "1230c8d441ab2c534c4d5cf3416eddfa212d972e86e3d979557cb917e467b7bc"
+    }
+  },
+  "owned_observations": [
+    "original,one-short-GET,n=4096,hash=4096,free-heap=4096,equality=4096",
+    "original,two-short-rotate-GET,n=4096,hash=4096,free-heap=4096,equality=4096",
+    "original,32-short-rotate-GET,n=4096,hash=4096,free-heap=4096,equality=4096",
+    "original,one-long-GET,n=4096,hash=4096,free-heap=4096,equality=4096",
+    "original,one-short-INCR,n=4096,hash=4096,free-heap=4096,equality=4096",
+    "original,post-compaction-lookup,n=2,hash=2,free-heap=2,equality=2",
+    "original,legitimate-missing-GET,n=1,hash=1,free-heap=1,equality=0",
+    "original,new-SET-needs-heap,n=1,hash=1,free-heap=1,equality=0",
+    "original,new-INCR-needs-heap,n=1,hash=1,free-heap=1,equality=0",
+    "candidate,one-short-GET,n=4096,hash=4096,free-heap=0,equality=4096",
+    "candidate,two-short-rotate-GET,n=4096,hash=4096,free-heap=0,equality=4096",
+    "candidate,32-short-rotate-GET,n=4096,hash=4096,free-heap=0,equality=4096",
+    "candidate,one-long-GET,n=4096,hash=4096,free-heap=0,equality=4096",
+    "candidate,one-short-INCR,n=4096,hash=4096,free-heap=0,equality=4096",
+    "candidate,post-compaction-lookup,n=2,hash=2,free-heap=0,equality=2",
+    "candidate,legitimate-missing-GET,n=1,hash=1,free-heap=0,equality=0",
+    "candidate,new-SET-needs-heap,n=1,hash=1,free-heap=1,equality=0",
+    "candidate,new-INCR-needs-heap,n=1,hash=1,free-heap=1,equality=0"
+  ],
+  "ordinary_semantics": [
+    "PASS asm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS asm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter"
+  ],
+  "nominal_aof": [
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process"
+  ],
+  "rewrite_checks": [
+    {
+      "backend": "asm",
+      "model": "default",
+      "version": "old",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "asm",
+      "model": "default",
+      "version": "new",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "asm",
+      "model": "poll",
+      "version": "old",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "asm",
+      "model": "poll",
+      "version": "new",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "llvm",
+      "model": "default",
+      "version": "old",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "llvm",
+      "model": "default",
+      "version": "new",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "llvm",
+      "model": "poll",
+      "version": "old",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    },
+    {
+      "backend": "llvm",
+      "model": "poll",
+      "version": "new",
+      "bytes": 851,
+      "sha256": "d62e051f65b485043eb9048c69450fd77cc70a16433b038db6d274383c1009b2",
+      "verified_live_values": 24
+    }
+  ]
+}
