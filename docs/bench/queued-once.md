@@ -36,3 +36,15 @@ Use the prior stage's four-arm script and disjoint CPU masks; original parent an
 | Poll INCR | 41.5% (38.3–44.1), 0/4 | 99.2% | 1.563 / 1.567 / 0.739 |
 
 [Every arm: RPS, p99, server CPU, load and UTC](queued-once-four-arm.csv) · [Exact product/client/driver identities](queued-once-inputs.json). All four default GET rounds were faster than original ASM, but none of SET/GET/INCR consistently exceeded 80% of its own LLVM in this short window. SET p99 was worse than original ASM. This is a validated ownership improvement on an experimental non-default branch, not a release gate pass.
+
+## Independent, longer confirmation on the exact same binary pair
+
+Default mode only, six alternating ASM/LLVM pairs per command; 3,000,000 requests per arm, 800 warmup, c50/P16, the same disjoint seven-server/one-client mask. No builds, tests or diagnostics during timed arms. All 36/36 client processes and final-value controls passed; each INCR arm ended at 3,000,800. This window has no original-application arm and cannot replace the separate four-arm app A/B. The native Redis server is not the denominator.
+
+| Command | Median paired candidate ASM / same-source LLVM (range) | Rounds ≥80% | Median req/s ASM / LLVM | Median p99 ms ASM / LLVM |
+|---|---:|---:|---:|---:|
+| SET | 82.6% (78.5–102.0) | 5/6 | 410,297 / 473,825 | 4.199 / 3.711 |
+| GET | 74.7% (64.7–87.6) | 1/6 | 445,787 / 609,164 | 3.971 / 3.095 |
+| INCR | 69.8% (65.8–82.9) | 2/6 | 393,662 / 556,745 | 3.799 / 3.231 |
+
+[All 36 longer arms with server user/system CPU, hashes and load](queued-once-confirmation.csv). SET's median clears 80%, but GET and INCR fail the stage even by median, and tails remain longer vs LLVM. Fewer copies is verified; stable 80% is not. Reproduce using SCI `scripts/compare_slaredis_hosted.py` with the same candidate ASM and LLVM binaries, `--model default --rounds 6 --requests 3000000 --server-cpus 0,1,2,3,4,5,6 --client-cpus 8` and `--command` / new output directory for each command.
