@@ -1,0 +1,164 @@
+{
+  "candidate_local_commit": "8a9a5f0bba496cb3f7781f66ffacaed8deb2ee7a",
+  "candidate_tree": "478c45ae8f9952aa99a5a61dbdfa56b1f25f4ab6",
+  "base_main": "7e63f7d40c142ad6119fbc6bb8b91f175e1a628f",
+  "candidate_product_sha256": {
+    "redis.sa": "fb84746b288fa5e1b7f45048c71c2648a78a293cb96d41efc6d58e2d23cb712c",
+    "asm": "18df807ebdc148a532970645888b1770f95e2a3f7fdd697e0689cbef39990eb7",
+    "llvm": "401829168bc52f79d427a6b93c31ccb7007600c2e24013d9e1b4e8ab549f62af"
+  },
+  "server_inputs": {
+    "inputs": {
+      "old_asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "new_asm": "18df807ebdc148a532970645888b1770f95e2a3f7fdd697e0689cbef39990eb7",
+      "old_llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+      "new_llvm": "401829168bc52f79d427a6b93c31ccb7007600c2e24013d9e1b4e8ab549f62af",
+      "redis-benchmark": "45ca0f3dab87d0205c5c7b503ee40fd6020e736f49358fb9f7c6afcf04311123",
+      "sci_driver": "fd355b62d4bfc170a0bb890418e761318d76ba976c25799fd94dd3a20388eb09"
+    },
+    "kernel": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "order": [
+      [
+        0,
+        1,
+        3,
+        2
+      ],
+      [
+        1,
+        2,
+        0,
+        3
+      ],
+      [
+        2,
+        3,
+        1,
+        0
+      ],
+      [
+        3,
+        0,
+        2,
+        1
+      ]
+    ],
+    "requests": 100000
+  },
+  "heldout_inputs": {
+    "sha256": {
+      "old_asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "new_asm": "18df807ebdc148a532970645888b1770f95e2a3f7fdd697e0689cbef39990eb7",
+      "old_llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+      "new_llvm": "401829168bc52f79d427a6b93c31ccb7007600c2e24013d9e1b4e8ab549f62af"
+    },
+    "requester_sha256": "c7b761940e21734ec64adfaa76d6e6ff2f1b73d9ae76ac92bc020c6ee5bcda6f",
+    "pipeline": 16,
+    "rate": 300000,
+    "requests": 400000,
+    "trace_formula": "(13+31*lane+17*position+7*(wave mod 64)) mod key_count",
+    "disjoint_cpus": [
+      1,
+      2
+    ]
+  },
+  "cpu_inputs": {
+    "verified_inputs": {
+      "old_asm": [
+        {
+          "origin_sha256": "ac8de25b4476ebd3e9a5fd737141eecd5f91b4357303cdcad1dba1f4d5053f08",
+          "text_sha256": "688b01ed814379ed291a8d3c672e3d087698382f9b911456e07fc79d1274f8d1",
+          "relocations": 7447
+        }
+      ],
+      "old_llvm": [
+        {
+          "origin_sha256": "53c5bd407cbe27f44a348ae3de942558f014a0ca539b988a0f0bb465264ff452",
+          "text_sha256": "b67cd3a91c5e4ae19cbd088f07e2a25dbdf101a55de59fe5f9df0f80599a9e59",
+          "relocations": 2055
+        },
+        {
+          "origin_sha256": "8347480ea3b199522dc85b32a0cc989e7fa378b90da09fe0a5db73c98a5cbf25",
+          "text_sha256": "f46e2cae71bfb7a6c457152ce94289358cf41e0f8808823b3d6095ebf5bf0c20",
+          "relocations": 2558
+        },
+        {
+          "origin_sha256": "bbfcbdae984c82030989babc1fa1c8a4bee48173744bc2015141d68e86b55435",
+          "text_sha256": "fa6e745ce90ab367be8295489be41eea2567c739e90d05d086817c4eca8a5f3c",
+          "relocations": 2306
+        },
+        {
+          "origin_sha256": "e9f203a2338a4cc2a793d4080ec04cb75295094f65ae0318a8b046825c1642bf",
+          "text_sha256": "51fe81fedc0ca90c9f742923ab57955911ca72861ee5a17a9a14f01d732a14ab",
+          "relocations": 2131
+        }
+      ],
+      "new_asm": [
+        {
+          "origin_sha256": "fad4dbf5fd70b271efbc0a7f2115a2948580912f42fb1afe5038bf9d81e6de50",
+          "text_sha256": "5126f751aef5edc997400b83a0ff3d35e9a865de65f48b1b59d3bf69d907ec53",
+          "relocations": 7455
+        }
+      ],
+      "new_llvm": [
+        {
+          "origin_sha256": "786d2d2b067c10f08563c73cc5d1f67a2639eb29fff587d11bf14229198616af",
+          "text_sha256": "d939c2d6160f5d34e01794439083223c3a73b888eaa66255953b459231c03553",
+          "relocations": 2058
+        },
+        {
+          "origin_sha256": "9fb26ee8df2f2e424607c3fdbc7045e77526ae1b160892507dd7861505418289",
+          "text_sha256": "bac3f86270bddf0f875d467cd0401e37a5ccd7a853efdd5bbe9d65e152b2a246",
+          "relocations": 2562
+        },
+        {
+          "origin_sha256": "872931a9a00f776520a013a20238e9b3e63743e617d58659d428cc2ef17502a0",
+          "text_sha256": "7a0ab6a9e77402e8d360a57786973aa57098da4aae3cba6096326a50e37a8951",
+          "relocations": 2308
+        },
+        {
+          "origin_sha256": "19d8ea9e63cde5dd2d1882d2eeddce5e1d8866df85918f6f0fde537094644e0c",
+          "text_sha256": "e953a7cf0b0d7001f26000e86f97aaf567d9201259ec50208bdc8b87491248b9",
+          "relocations": 2136
+        }
+      ]
+    },
+    "binaries": {
+      "old_asm": "a5020be7532756bcc0d38556fa361b774636bb2490598cc395923ec84dc382a8",
+      "old_llvm": "22607e0f48b1810dc01d74083ebfe62bfcd3d252473a7cedc908114379edfb91",
+      "new_asm": "dd2895628a987bb0024b9f7758ffc9b9e4956b043e5e59008802818f57e7dd06",
+      "new_llvm": "bb219d17a47a75b7174a7f6019f5fdd5148b83adf1fb608de284223f08f9a19a"
+    }
+  },
+  "counted_diagnostics": [
+    "original,one-short-GET,4096,4096,4096",
+    "original,two-short-rotate-GET,4096,4096,4096",
+    "original,32-short-rotate-GET,4096,4096,4096",
+    "original,one-long-GET,4096,4096,4096",
+    "original,one-short-INCR,4096,4096,4096",
+    "original,post-compact-first-real-lookup-then-repeat,2,2,2",
+    "candidate,one-short-GET,4096,0,0",
+    "candidate,two-short-rotate-GET,4096,4096,4096",
+    "candidate,32-short-rotate-GET,4096,4096,4096",
+    "candidate,one-long-GET,4096,4096,4096",
+    "candidate,one-short-INCR,4096,0,0",
+    "candidate,post-compact-first-real-lookup-then-repeat,2,1,1"
+  ],
+  "ordinary_owned_fixtures": [
+    "PASS asm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS asm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm poll short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter",
+    "PASS llvm default short/long/binary keys, TTL, retire/reuse, type, compaction fixture, 4-way exact counter"
+  ]
+}
