@@ -1,0 +1,33 @@
+{
+  "scope": "Linux x86-64 normal localhost, same G3; checked all 96 postconditions; not a production change",
+  "raw_output_order": [
+    "old_asm/new_asm/new_llvm/old_llvm",
+    "new_asm/old_llvm/old_asm/new_llvm",
+    "old_llvm/new_llvm/new_asm/old_asm",
+    "new_llvm/old_asm/old_llvm/new_asm"
+  ],
+  "accepted_g3_app_public_code": "bcc585477dd3de2d859d4d67d0e515042088c849",
+  "private_science_only_compiler_tree": "205abe435992a2df62bcec678f39b673589bfac2",
+  "private_science_only_compiler_commit": "01a1ef21c16f50bafed09f39dd217c073ddecbc8",
+  "stock_sdk_raw_sa": "6e887b320fd8b4cd08d6e4979aa51c4890105d248445888b21e020d57ce2184e",
+  "candidate_sdk_raw_sa": "a5d363bf86647b00d64644f95ac0816cfbcf5c2e6ceeee3729f48d27eff2d857",
+  "binaries": {
+    "old": {
+      "redis.sa": "af95487ab246aad2638818f9a23b321b40460d3f69c494361a959f77bde5438f",
+      "asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "asm.s": "784b3605867ddd744384df702ef8e358822302a0677141cd60185a7d4b3ca573",
+      "llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f"
+    },
+    "trial": {
+      "redis.sa": "af95487ab246aad2638818f9a23b321b40460d3f69c494361a959f77bde5438f",
+      "asm": "99b7127077383c516def924ebe1c94b58d644954123543d81f9e56caf7b02560",
+      "asm.s": "3f48ff9add7450e945cf62899a4d4f589096d296253c174e3089fb899710e9b2",
+      "llvm": "751e1d22e564ddd36d4ff18cc3bd20727f9ad734c34ad492c0ae463a2030b9b7"
+    }
+  },
+  "normal_tests": [
+    "6358 full ordinary range checks plus zero on each of four release product function objects; checked .text unchanged during symbol exposure",
+    "canonical binary reply ordering, AUTH, SET PX, partial delivery, forced yields, executor, AOF-always both candidate backends",
+    "true AOF process restart on both models and both backends; 5528-byte AOF, 5200-byte value, exact decimals/list/counter/expiration"
+  ]
+}
