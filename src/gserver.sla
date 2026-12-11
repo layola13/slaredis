@@ -1654,6 +1654,46 @@ fn g_conn_step(job: *ConnJob) -> bool {
 
 // ---- executor goroutine ----
 
+// This helper receives the executor's existing owned argv while the caller
+// already holds the same store mutex. Only complete ordinary hot verbs on a
+// non-journaling server take the narrowed dispatch. The selected cmd_* are
+// exactly the existing handlers; all other shapes use the original dispatcher.
+fn g_exec_owned_batch_command(ctx: *SrvCtx, args: &Vec<Vec<u8>>, now_ms: i64) -> Vec<u8> {
+    if (*ctx).aof_enabled != true {
+        let ac: u64 = len(args);
+        if ac == 2 || ac == 3 {
+            let n: u64 = len(args[0]);
+            if n == 3 || n == 4 {
+                let first: u8 = args[0][0];
+                if first >= 97 && first <= 122 {
+                    first = first - 32;
+                };
+                if first == 73 && ac == 2 && n == 4 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("INCR"), STR_LEN("INCR")) {
+                        return cmd_incr(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 68 && ac == 2 && n == 4 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("DECR"), STR_LEN("DECR")) {
+                        return cmd_decr(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 71 && ac == 2 && n == 3 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("GET"), STR_LEN("GET")) {
+                        return cmd_get(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 83 && ac == 3 && n == 3 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("SET"), STR_LEN("SET")) {
+                        return cmd_set(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+            };
+        };
+    };
+    return exec_command(&(*ctx).store, args, now_ms, Vec::new());
+}
+
 // Run one connection batch against the store. Mirrors the
 // poll loop's conn_exec_all decision chain minus the AUTH steps
 // (those never leave the connection goroutine): BGREWRITEAOF,
@@ -1717,7 +1757,7 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
                 (*req).replies.push(resp_error(Vec::new(), STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused")));
             } else {
                 g_lock_store(ctx);
-                let rep = exec_command(&(*ctx).store, &(*st).cur_batch[bi], now_ms, Vec::new());
+                let rep = g_exec_owned_batch_command(ctx, &(*st).cur_batch[bi], now_ms);
                 if is_write {
                     if len(rep) > 0 {
                         if rep[0] != 45 {
