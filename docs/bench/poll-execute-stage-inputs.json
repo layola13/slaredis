@@ -1,0 +1,46 @@
+{
+  "asm_source_sha256": "784b3605867ddd744384df702ef8e358822302a0677141cd60185a7d4b3ca573",
+  "native_sdk_sha256": "bc63f4fbed321da17b5452944cfa46500a384fb5bed8642f0adc735fe3f02b64",
+  "module_archive_sha256": "b3a4b17b97afd8e9e58bae164b0c2e7f1dec3c6831ec4cbbaf50c8b10a542363",
+  "namespace_checks": {
+    "A": [
+      {
+        "sha256_original_object": "dbd237e08cb3cac43d8a201b59d61c43a40704d6852efb066131a641cf5a86a0",
+        "text_sha256": "688b01ed814379ed291a8d3c672e3d087698382f9b911456e07fc79d1274f8d1",
+        "verified_text_relocations": 7447,
+        "origin": "asm-visible.o"
+      }
+    ],
+    "L": [
+      {
+        "sha256_original_object": "53c5bd407cbe27f44a348ae3de942558f014a0ca539b988a0f0bb465264ff452",
+        "text_sha256": "b67cd3a91c5e4ae19cbd088f07e2a25dbdf101a55de59fe5f9df0f80599a9e59",
+        "verified_text_relocations": 2055,
+        "origin": "redis_cgu_0.o"
+      },
+      {
+        "sha256_original_object": "8347480ea3b199522dc85b32a0cc989e7fa378b90da09fe0a5db73c98a5cbf25",
+        "text_sha256": "f46e2cae71bfb7a6c457152ce94289358cf41e0f8808823b3d6095ebf5bf0c20",
+        "verified_text_relocations": 2558,
+        "origin": "redis_cgu_1.o"
+      },
+      {
+        "sha256_original_object": "bbfcbdae984c82030989babc1fa1c8a4bee48173744bc2015141d68e86b55435",
+        "text_sha256": "fa6e745ce90ab367be8295489be41eea2567c739e90d05d086817c4eca8a5f3c",
+        "verified_text_relocations": 2306,
+        "origin": "redis_cgu_2.o"
+      },
+      {
+        "sha256_original_object": "e9f203a2338a4cc2a793d4080ec04cb75295094f65ae0318a8b046825c1642bf",
+        "text_sha256": "51fe81fedc0ca90c9f742923ab57955911ca72861ee5a17a9a14f01d732a14ab",
+        "verified_text_relocations": 2131,
+        "origin": "redis_cgu_3.o"
+      }
+    ]
+  },
+  "executables": {
+    "asm-first": "6fcb6bd7c7f4f4a30b34742a8253ee37225d11174d08b4f7041a29494cce1ab4",
+    "llvm-first": "74a2ad00ffba562892eee680754901ce1a8f62c2bc55219a3a02a99a143e3cf4"
+  },
+  "cpu": 1
+}
