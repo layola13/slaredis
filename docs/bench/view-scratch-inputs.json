@@ -1,0 +1,45 @@
+{
+  "scope": "rejected isolated application experiment; accepted G3 production code unchanged",
+  "code_baseline": "bcc585477dd3de2d859d4d67d0e515042088c849",
+  "trial_private_commit": "ad69eb2595c0939d321fb34424ec167b44f41dc1",
+  "trial_private_tree": "9049e5f8c34a2843ff23bd2d66a7d58e2b4deb5b",
+  "stock": {
+    "redis.sa": "af95487ab246aad2638818f9a23b321b40460d3f69c494361a959f77bde5438f",
+    "asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+    "asm.s": "784b3605867ddd744384df702ef8e358822302a0677141cd60185a7d4b3ca573",
+    "llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f"
+  },
+  "trial": {
+    "redis.sa": "23cf580bbb920ab424d21f4e36d77a884274e361865f828b7ba59dfcc0ae3671",
+    "asm": "88710524e90ef6e40d1b36b8854b1473e484856f09225345f7fc728ecc8341b0",
+    "asm.s": "bc4ed19fd40ac832233388dc707b4d3fb299f58e0f97d3c6d90b5897c6682764",
+    "llvm": "d755a8666f8400c763a19329a92dc9bc20b106ba76f5c189e83b684ee60bf96c"
+  },
+  "nominal_range_test": [
+    "old asm",
+    "PASS 1888 ordinary full/fragment checks; parser calls=1888 observed calloc[128]=3520 calloc[153]=1888 malloc[128]=0 malloc[153]=0",
+    "old llvm",
+    "PASS 1888 ordinary full/fragment checks; parser calls=1888 observed calloc[128]=0 calloc[153]=0 malloc[128]=3520 malloc[153]=1888",
+    "new asm",
+    "PASS 1888 ordinary full/fragment checks; parser calls=1888 observed calloc[128]=1 calloc[153]=1 malloc[128]=0 malloc[153]=0",
+    "new llvm",
+    "PASS 1888 ordinary full/fragment checks; parser calls=1888 observed calloc[128]=0 calloc[153]=0 malloc[128]=1 malloc[153]=1"
+  ],
+  "application_controls": [
+    "PASS canonical binary values, ordered queued pipeline, AUTH, SET PX, partial delivery, forced yields and AOF-always",
+    "PASS 1 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS 2 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS 7 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS mixed-case queued exact commands, DEL/ECHO/list/SET PX fallbacks, signed and nonnumeric values; AOF off/always",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS canonical binary values, ordered queued pipeline, AUTH, SET PX, partial delivery, forced yields and AOF-always",
+    "PASS 1 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS 2 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS 7 carriers, 4 clients, 48 distinct persisted values, 48 ordered executor-prefixed pipelines, forced yield=1",
+    "PASS mixed-case queued exact commands, DEL/ECHO/list/SET PX fallbacks, signed and nonnumeric values; AOF off/always",
+    "PASS default: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process",
+    "PASS poll: 5528-byte AOF, stable expiration, ordered list, two exact decimal scores, 5200-byte value, counter=2 after a fresh process"
+  ],
+  "note": "Owned array+shell, no mem allocation bypass; no quota or scheduler tuning. The full-fragment fixture is deliberately not the timing input. Normal ownership checks on named backends. Correct release calls use uninstrumented artifacts."
+}
