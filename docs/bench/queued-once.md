@@ -48,3 +48,20 @@ Default mode only, six alternating ASM/LLVM pairs per command; 3,000,000 request
 | INCR | 69.8% (65.8–82.9) | 2/6 | 393,662 / 556,745 | 3.799 / 3.231 |
 
 [All 36 longer arms with server user/system CPU, hashes and load](queued-once-confirmation.csv). SET's median clears 80%, but GET and INCR fail the stage even by median, and tails remain longer vs LLVM. Fewer copies is verified; stable 80% is not. Reproduce using SCI `scripts/compare_slaredis_hosted.py` with the same candidate ASM and LLVM binaries, `--model default --rounds 6 --requests 3000000 --server-cpus 0,1,2,3,4,5,6 --client-cpus 8` and `--command` / new output directory for each command.
+
+## Where the remaining INCR cost was observed (earlier queue-owned-once binary)
+
+The 6×3M paired INCR cells already show greater server user **and** system CPU on ASM than LLVM in every pair: median excess +1,383 ns user and +877 ns system per completed command. Matching command/address/byte count alone does not imply equal kernel work.
+
+A separate diagnostic used only the two unmodified queue-owned-once binaries, INCR c50/P16, 200k/arm, four interleaved rounds. All arms used the same seven available server CPUs, the same single disjoint client CPU, no AOF, and verified post-counter 200,800. Only selected carrier count versus normal runtime selection changed. Default had nine process threads (carriers plus auxiliary threads), forced one had three. Read per-process I/O and per-thread scheduler accounting around the client run; do **not** use these short arms as the release performance gate.
+
+| Variant | Median rps | Median p99 ms | read-like calls | write-like calls | voluntary context switches | aggregate runnable wait |
+|---|---:|---:|---:|---:|---:|---:|
+| One carrier, ASM | 742,690 | 2.827 | 18,689 | 25,045 | 5,224 | 0.38 ms |
+| One carrier, LLVM | 1,080,436 | 1.571 | 13,601 | 25,044 | 6,017 | 0.29 ms |
+| Default, ASM | 450,780 | 3.531 | 18,005 | 25,039 | 31,554 | 192.53 ms |
+| Default, LLVM | 644,229 | 2.223 | 14,954 | 25,035 | 28,416 | 142.01 ms |
+
+Server-accounted bytes were nearly equal: ~6.213 MB read, ~1.704 MB written. Paired ASM/LLVM throughput was 72.0% under one carrier and 72.1% under default. More carriers cost both backends absolute CPU/wait in this single hot-key workload; **changing the default carrier count does not explain or close the backend gap**. The ASM-to-LLVM read-like call ratio remained 1.334× (one) or 1.191× (default), while writes were ~1.000×. These are Linux process read/write-like counters, not a syscall trace, exact network packets, mutex wait, scheduler cause, or proof of smaller network payloads. Involuntary/voluntary numbers include all threads. This evidence suggests separating receive batching from execution cost in follow-up; it does not justify global scheduler or timeout changes.
+
+[Raw 16 diagnostic arms](queued-once-carrier-io.csv) · [Exact ELF/client hashes](queued-once-carrier-io-inputs.json). Re-run on Linux with `python3 scripts/inspect_queue_accounting.py --sci "$SCI" --asm "$ASM" --llvm "$LLVM" --bench "$REDIS_BENCHMARK" --out "$W/new-io"`. This data applies to the exact queue-owned-once product, not the later queued-dispatch binary.
