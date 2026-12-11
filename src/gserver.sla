@@ -142,6 +142,7 @@
 @import "bytes.sla"
 @import "store.sla"
 @import "resp.sla"
+@import "view.sla"
 @import "commands.sla"
 @import "auth.sla"
 @import "journal.sla"
@@ -1206,6 +1207,55 @@ fn g_try_inline(job: *ConnJob, args: &Vec<Vec<u8>>) -> bool {
     return false;
 }
 
+// Canonical ordinary commands may borrow only while executing inline. A
+// positive byte count means an immediate lock hit; a negative count means
+// that one independent, newly allocated argv was transferred to the queue.
+// Zero keeps the established owned path. This helper never parks or yields.
+// AOF writes always keep the original ordered journal/pool/wait discipline.
+fn g_try_borrowed_command(job: *ConnJob) -> i64 {
+    if (*job).auth_cfg.required && (*job).authed != true {
+        return 0;
+    };
+    let start: u64 = (*job).inoff;
+    if (*job).inbuf[start] != 42 {
+        return 0;
+    };
+    let vp = view_parse(&(*job).inbuf, start);
+    if vp.state != PARSE_OK || vp.canon != true {
+        return 0;
+    };
+    let cmd: u64 = view_classify(&(*job).inbuf, &vp);
+    if cmd != VCMD_GET && cmd != VCMD_SET && cmd != VCMD_INCR && cmd != VCMD_DECR {
+        return 0;
+    };
+    // SET classifies only with exactly three arguments. All other current
+    // view commands take exactly two; their arity errors stay on the old path.
+    if cmd != VCMD_SET && view_nargs(&vp) != 2 {
+        return 0;
+    };
+    let ctx = (*job).ctx;
+    if (*ctx).aof_enabled && cmd != VCMD_GET {
+        return 0;
+    };
+    let consumed: i64 = vp.consumed as i64;
+    // view_materialize owns every element. A returned standalone Vec is
+    // moved directly into the batch: neither the input nor a ParseResult
+    // field is its owner. Never enqueue vp, an offset, or borrowed bytes.
+    if len((*(*job).req).batch) != 0 {
+        (*(*job).req).batch.push(view_materialize(&(*job).inbuf, &vp));
+        return 0 - consumed;
+    };
+    let now_ms: i64 = sa_time_unix_ms();
+    if g_try_lock_store(ctx) != true {
+        (*(*job).req).batch.push(view_materialize(&(*job).inbuf, &vp));
+        return 0 - consumed;
+    };
+    let seg = view_exec(&(*ctx).store, cmd, &(*job).inbuf, &vp, now_ms, Vec::new());
+    g_unlock_store(ctx);
+    g_seg_push(job, seg);
+    return consumed;
+}
+
 // The W1 write half of g_try_inline (journal writes only;
 // AOF enabled or not). Mirrors the executor's per-command
 // discipline exactly: broken-AOF refusal before execution
@@ -1498,52 +1548,70 @@ fn g_conn_step(job: *ConnJob) -> bool {
         // goroutine, and the parse result (a frame value) is
         // not read after any park.
         while (*job).inoff < len((*job).inbuf) {
-            let pr = resp_parse(&(*job).inbuf, (*job).inoff);
-            if pr.state == PARSE_INCOMPLETE {
-                break;
-            };
-            if pr.state == PARSE_ERROR {
-                // Replies of commands executed before the bad
-                // bytes precede the error, as in the poll loop.
-                g_flush_batch(job);
-                let seg = resp_error(Vec::new(), STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
-                g_seg_push(job, seg);
-                (*job).close_after_flush = true;
-                (*job).inoff = len((*job).inbuf);
-                break;
-            };
-            (*job).inoff = (*job).inoff + pr.consumed;
-            if pr.state == PARSE_OK {
-                if auth_gate_allows(&(*job).auth_cfg, (*job).authed, &pr.args) != true {
-                    g_flush_batch(job);
-                    let seg = resp_error(Vec::new(), STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
-                    g_seg_push(job, seg);
+            let borrowed: i64 = g_try_borrowed_command(job);
+            let ran: bool = false;
+            if borrowed != 0 {
+                if borrowed > 0 {
+                    (*job).inoff = (*job).inoff + (borrowed as u64);
+                    (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
                 } else {
-                    if auth_is_auth_command(&pr.args) {
-                        let arep = cmd_auth(&(*job).auth_cfg, &pr.args, Vec::new());
-                        (*job).auth_ok_pending = auth_attempt_succeeds(&(*job).auth_cfg, &pr.args);
+                    (*job).inoff = (*job).inoff + ((0 - borrowed) as u64);
+                    (*(*job).ctx).inline_miss = (*(*job).ctx).inline_miss + 1;
+                };
+                ran = true;
+            } else {
+                let pr = resp_parse(&(*job).inbuf, (*job).inoff);
+                if pr.state == PARSE_INCOMPLETE {
+                    break;
+                };
+                if pr.state == PARSE_ERROR {
+                    // Replies of commands executed before the bad
+                    // bytes precede the error, as in the poll loop.
+                    g_flush_batch(job);
+                    let seg = resp_error(Vec::new(), STR_PTR("ERR Protocol error"), STR_LEN("ERR Protocol error"));
+                    g_seg_push(job, seg);
+                    (*job).close_after_flush = true;
+                    (*job).inoff = len((*job).inbuf);
+                    break;
+                };
+                (*job).inoff = (*job).inoff + pr.consumed;
+                if pr.state == PARSE_OK {
+                    if auth_gate_allows(&(*job).auth_cfg, (*job).authed, &pr.args) != true {
                         g_flush_batch(job);
-                        g_seg_push(job, arep);
-                        if (*job).auth_ok_pending {
-                            (*job).authed = true;
-                            (*job).auth_ok_pending = false;
-                        };
+                        let seg = resp_error(Vec::new(), STR_PTR("NOAUTH Authentication required."), STR_LEN("NOAUTH Authentication required."));
+                        g_seg_push(job, seg);
                     } else {
-                        if g_is_inlinestats_command(&pr.args) {
+                        if auth_is_auth_command(&pr.args) {
+                            let arep = cmd_auth(&(*job).auth_cfg, &pr.args, Vec::new());
+                            (*job).auth_ok_pending = auth_attempt_succeeds(&(*job).auth_cfg, &pr.args);
                             g_flush_batch(job);
-                            g_seg_push(job, g_inlinestats_reply((*job).ctx));
-                        } else {
-                            let inl_ok = g_try_inline(job, &pr.args);
-                            if inl_ok {
-                                (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
+                            g_seg_push(job, arep);
+                            if (*job).auth_ok_pending {
+                                (*job).authed = true;
+                                (*job).auth_ok_pending = false;
                             };
-                            if inl_ok != true {
-                                (*(*job).ctx).inline_miss = (*(*job).ctx).inline_miss + 1;
-                                (*(*job).req).batch.push(g_clone_args(&pr.args));
+                        } else {
+                            if g_is_inlinestats_command(&pr.args) {
+                                g_flush_batch(job);
+                                g_seg_push(job, g_inlinestats_reply((*job).ctx));
+                            } else {
+                                let inl_ok = g_try_inline(job, &pr.args);
+                                if inl_ok {
+                                    (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
+                                };
+                                if inl_ok != true {
+                                    (*(*job).ctx).inline_miss = (*(*job).ctx).inline_miss + 1;
+                                    (*(*job).req).batch.push(g_clone_args(&pr.args));
+                                };
                             };
                         };
                     };
+                    ran = true;
                 };
+            };
+            // The borrow helper has returned, and owns no live view here.
+            // Both paths count exactly once towards the existing yield cadence.
+            if ran {
                 let ye = (*(*job).ctx).yield_every;
                 if ye > 0 {
                     (*job).yield_ct = (*job).yield_ct + 1;
@@ -1585,6 +1653,46 @@ fn g_conn_step(job: *ConnJob) -> bool {
 }
 
 // ---- executor goroutine ----
+
+// This helper receives the executor's existing owned argv while the caller
+// already holds the same store mutex. Only complete ordinary hot verbs on a
+// non-journaling server take the narrowed dispatch. The selected cmd_* are
+// exactly the existing handlers; all other shapes use the original dispatcher.
+fn g_exec_owned_batch_command(ctx: *SrvCtx, args: &Vec<Vec<u8>>, now_ms: i64) -> Vec<u8> {
+    if (*ctx).aof_enabled != true {
+        let ac: u64 = len(args);
+        if ac == 2 || ac == 3 {
+            let n: u64 = len(args[0]);
+            if n == 3 || n == 4 {
+                let first: u8 = args[0][0];
+                if first >= 97 && first <= 122 {
+                    first = first - 32;
+                };
+                if first == 73 && ac == 2 && n == 4 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("INCR"), STR_LEN("INCR")) {
+                        return cmd_incr(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 68 && ac == 2 && n == 4 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("DECR"), STR_LEN("DECR")) {
+                        return cmd_decr(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 71 && ac == 2 && n == 3 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("GET"), STR_LEN("GET")) {
+                        return cmd_get(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+                if first == 83 && ac == 3 && n == 3 {
+                    if bytes_eq_lit_ci(&args[0], STR_PTR("SET"), STR_LEN("SET")) {
+                        return cmd_set(&(*ctx).store, args, now_ms, Vec::new());
+                    };
+                };
+            };
+        };
+    };
+    return exec_command(&(*ctx).store, args, now_ms, Vec::new());
+}
 
 // Run one connection batch against the store. Mirrors the
 // poll loop's conn_exec_all decision chain minus the AUTH steps
@@ -1649,7 +1757,7 @@ fn g_exec_batch(st: *ExecSt, req: *CmdReq) -> bool {
                 (*req).replies.push(resp_error(Vec::new(), STR_PTR("ERR AOF write failed: persistence is broken, writes are refused"), STR_LEN("ERR AOF write failed: persistence is broken, writes are refused")));
             } else {
                 g_lock_store(ctx);
-                let rep = exec_command(&(*ctx).store, &(*st).cur_batch[bi], now_ms, Vec::new());
+                let rep = g_exec_owned_batch_command(ctx, &(*st).cur_batch[bi], now_ms);
                 if is_write {
                     if len(rep) > 0 {
                         if rep[0] != 45 {

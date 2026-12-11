@@ -1,0 +1,56 @@
+{
+  "fields": [
+    "job_front_removes",
+    "job_remaining_entries",
+    "driver_front_removes",
+    "driver_remaining_entries",
+    "job_whole_vecs",
+    "job_segments_moved",
+    "driver_whole_vecs",
+    "driver_segments_moved"
+  ],
+  "control": [
+    [
+      84284,
+      597572,
+      100003,
+      750001,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      84858,
+      599539,
+      100003,
+      750001,
+      0,
+      0,
+      0,
+      0
+    ]
+  ],
+  "candidate": [
+    [
+      23959,
+      141795,
+      0,
+      0,
+      3824,
+      61184,
+      6252,
+      100003
+    ],
+    [
+      23447,
+      137641,
+      0,
+      0,
+      3820,
+      61120,
+      6252,
+      100003
+    ]
+  ]
+}

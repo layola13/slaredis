@@ -1,0 +1,84 @@
+{
+  "control": {
+    "instrumented_elf_sha256": "8158a5801bf7346cb7f01164bc9d497e053122cedde2ba29ff9b3f71a0d55fde",
+    "observed": {
+      "synchronous": {
+        "owned_arg_copies": 144,
+        "owned_arg_bytes": 1104,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "queued": {
+        "owned_arg_copies": 10,
+        "owned_arg_bytes": 81,
+        "queued_arg_clones": 10,
+        "queued_clone_bytes": 81,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "aof": {
+        "owned_arg_copies": 36,
+        "owned_arg_bytes": 276,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "candidate": {
+    "instrumented_elf_sha256": "06211a14b07146c41f47ab3edcf04102b96f0907f9f90e8a5d1b8118834c2951",
+    "observed": {
+      "synchronous": {
+        "owned_arg_copies": 0,
+        "owned_arg_bytes": 0,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          16,
+          16,
+          16,
+          16
+        ]
+      },
+      "queued": {
+        "owned_arg_copies": 10,
+        "owned_arg_bytes": 81,
+        "queued_arg_clones": 10,
+        "queued_clone_bytes": 81,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "aof": {
+        "owned_arg_copies": 28,
+        "owned_arg_bytes": 220,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          4,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}
