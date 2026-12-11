@@ -33,3 +33,30 @@ Use an empty, work-disk output location and a clean parent checkout for the cont
 | 16 commands, AOF always | 36 / 276 | 28 / 220 | 0 → 0 | 4 / 0 / 0 / 0 |
 
 See [machine-readable measurements](borrowed-argv-copy-witness.json). This stage establishes the lifetime boundary and copy count under these conditions, not a speedup or an 80% ASM/LLVM gate.
+
+## Four-arm result: mixed, not a default rollout
+
+Hosted ASM vs the LLVM release-fast binary from the **same** generated application SA for each revision. The unmodified control was the previous production product, candidate is the new product defined above. These are not comparisons against native Redis. Linux x86-64; loopback; real default goroutine on seven available cores 0–6, client 8; poll server core 1 and client core 2. No manual carrier override, password or AOF during timing, c50 / P16, 800 warmup then 1,000,000 completed commands per fresh server and arm. Each cell uses four balanced four-arm rounds (Williams order). No tracing or instrumentation during timing. 96/96 arms completed; all finite request/reply controls and postconditions passed with no reported client/server error. The off-the-shelf timed client does not independently validate each returned payload. All post-INCR counters were exactly 1,000,800; SET/GET retained the expected value. This short window had substantial default-mode run spread.
+
+| Mode | Command | Candidate ASM / candidate LLVM, within-round median (range) | Rounds ≥80% | Candidate ASM / parent ASM | p99 ms, parent ASM / candidate ASM / candidate LLVM |
+|---|---|---:|---:|---:|---|
+| Default | SET | 78.9% (67.6–81.7) | 2/4 | 109.9% | 3.539 / 3.483 / 3.019 |
+| Default | GET | 78.5% (58.8–82.8) | 2/4 | 92.4% | 3.039 / 3.623 / 2.471 |
+| Default | INCR | 85.3% (75.7–99.1) | 2/4 | 107.4% | 4.039 / 3.795 / 3.059 |
+| Poll, code unchanged | SET | 46.6% (39.5–50.3) | 0/4 | 100.2% | 1.659 / 1.535 / 0.879 |
+| Poll, code unchanged | GET | 52.4% (41.9–68.4) | 0/4 | 102.7% | 1.911 / 1.395 / 0.611 |
+| Poll, code unchanged | INCR | 54.9% (45.2–58.6) | 0/4 | 101.3% | 1.759 / 1.531 / 0.903 |
+
+Percentages use the median of paired ratios, not ratios of independent medians; p99 columns are per-arm medians. [Raw per-arm RPS, p99, load, server user/system CPU, order and exact UTC](borrowed-argv-four-arm.csv); [executable/client/driver hashes](borrowed-argv-timing-inputs.json). Do not attribute fluctuation in untouched poll code to a new algorithm. Candidate default GET regressed vs previous ASM on throughput and tail; INCR's median clears 80%, but only two rounds did. **No stable 80%, no merge recommendation, no parity claim.**
+
+The timing driver imports the pinned SCI [ordinary loopback benchmark helper](https://github.com/layola13/sci/blob/570dcc599b692b2c9ce4087879bf08ae6cfb8c17/scripts/compare_slaredis_hosted.py). It refuses overlapping/unavailable CPU masks; pass different disjoint masks explicitly if needed.
+
+```sh
+python3 scripts/compare_borrowed_commands.py --sci "$SCI" --bench "$REDIS_BENCHMARK" \
+  --old-asm "$PARENT_ASM" --old-llvm "$PARENT_LLVM" \
+  --new-asm "$W/asm" --new-llvm "$W/llvm" --out "$W/new-timing"
+python3 scripts/observe_borrowed_contention.py --old "$W/new-copy-proof/control/diag" \
+  --new "$W/new-copy-proof/candidate/diag" --bench "$REDIS_BENCHMARK" --out "$W/new-coverage"
+```
+
+Separate from timing: two ordinary diagnostic runs/command, each c50/P16/100,000 in the default model. Of 100,000 requested commands, only 15,376–17,072 SET, 18,889–22,104 GET and 15,729–16,873 INCR actually borrowed inline. Six extra owned arguments per run came from client setup commands and are separately reported, not counted as benchmark traffic. The remaining command parameters were both materialized and deep-cloned for the queue. These bounds describe the instrumented run, not a sample from the scored binaries. [Measured copy counts and queued bytes](borrowed-argv-contention.json). Next experiment: give eligible queued commands **fresh owned arguments once**; never pass a view into the queue or infer lifetimes from performance.
