@@ -1,0 +1,211 @@
+{
+  "meaning": "Only these pinned x86-64 ELF hashes and symbol extents. Static instruction counts, not executed spill counts.",
+  "products": {
+    "asm": {
+      "sha256": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+      "source_extent_proof": {
+        "sha256": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+        "lo": 4204192,
+        "hi": 5955069,
+        "anchored_functions": 612,
+        "ref_object_sha256": "228e7334f83cc022ee76995a0a8e5766c8c26b91863e1a93d33dc9d5fcd6a2ca"
+      },
+      "functions": [
+        {
+          "symbol": "sla__view_parse",
+          "start": "0x495cac",
+          "bytes": 1100
+        },
+        {
+          "symbol": "sla__find_line__sret",
+          "start": "0x43ed5b",
+          "bytes": 356
+        },
+        {
+          "symbol": "sla__parse_i64_range__sret",
+          "start": "0x409e68",
+          "bytes": 1103
+        },
+        {
+          "symbol": "sla__view_classify",
+          "start": "0x498eac",
+          "bytes": 822
+        },
+        {
+          "symbol": "sla__siphash13_span",
+          "start": "0x407509",
+          "bytes": 2709
+        },
+        {
+          "symbol": "sla__view_eq_vec",
+          "start": "0x4987f2",
+          "bytes": 333
+        },
+        {
+          "symbol": "sla__idx_probe_view__sret",
+          "start": "0x499b41",
+          "bytes": 1413
+        },
+        {
+          "symbol": "sla__store_find_slot_view__sret",
+          "start": "0x49aeaf",
+          "bytes": 466
+        },
+        {
+          "symbol": "sla__vcmd_get",
+          "start": "0x49b48e",
+          "bytes": 1074
+        },
+        {
+          "symbol": "sla__vcmd_incr_by",
+          "start": "0x49c61e",
+          "bytes": 2346
+        },
+        {
+          "symbol": "sla__append_i64",
+          "start": "0x40af6c",
+          "bytes": 2044
+        },
+        {
+          "symbol": "sla__conn_exec_all",
+          "start": "0x4a093a",
+          "bytes": 6709
+        }
+      ]
+    },
+    "llvm": {
+      "sha256": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+      "source_extent_proof": {
+        "sha256": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+        "lo": 16987744,
+        "hi": 17989001,
+        "verified_cgus": [
+          {
+            "cgu": 0,
+            "object_sha256": "53c5bd407cbe27f44a348ae3de942558f014a0ca539b988a0f0bb465264ff452",
+            "offset": 240,
+            "compared_bytes": 114903,
+            "reloc_guard_bytes": 16425,
+            "unique_anchors": 162,
+            "functions": 156,
+            "relocation_counts": {
+              "4": 1717,
+              "11": 214,
+              "10": 111,
+              "2": 13
+            }
+          },
+          {
+            "cgu": 1,
+            "object_sha256": "8347480ea3b199522dc85b32a0cc989e7fa378b90da09fe0a5db73c98a5cbf25",
+            "offset": 703488,
+            "compared_bytes": 63566,
+            "reloc_guard_bytes": 20433,
+            "unique_anchors": 116,
+            "functions": 155,
+            "relocation_counts": {
+              "4": 2241,
+              "11": 200,
+              "10": 105,
+              "2": 9,
+              "9": 3
+            }
+          },
+          {
+            "cgu": 2,
+            "object_sha256": "bbfcbdae984c82030989babc1fa1c8a4bee48173744bc2015141d68e86b55435",
+            "offset": 787488,
+            "compared_bytes": 60729,
+            "reloc_guard_bytes": 18423,
+            "unique_anchors": 125,
+            "functions": 154,
+            "relocation_counts": {
+              "4": 2006,
+              "11": 190,
+              "10": 100,
+              "2": 9,
+              "9": 1
+            }
+          },
+          {
+            "cgu": 3,
+            "object_sha256": "e9f203a2338a4cc2a793d4080ec04cb75295094f65ae0318a8b046825c1642bf",
+            "offset": 866640,
+            "compared_bytes": 115127,
+            "reloc_guard_bytes": 17033,
+            "unique_anchors": 145,
+            "functions": 156,
+            "relocation_counts": {
+              "4": 1778,
+              "11": 224,
+              "10": 116,
+              "2": 13
+            }
+          }
+        ]
+      },
+      "functions": [
+        {
+          "symbol": "sla__view_parse",
+          "start": "0x10ea780",
+          "bytes": 858
+        },
+        {
+          "symbol": "sla__find_line__sret",
+          "start": "0x10f8230",
+          "bytes": 110
+        },
+        {
+          "symbol": "sla__parse_i64_range__sret",
+          "start": "0x10f4170",
+          "bytes": 350
+        },
+        {
+          "symbol": "sla__view_classify",
+          "start": "0x1113320",
+          "bytes": 425
+        },
+        {
+          "symbol": "sla__siphash13_span",
+          "start": "0x11074d0",
+          "bytes": 847
+        },
+        {
+          "symbol": "sla__view_eq_vec",
+          "start": "0x1113280",
+          "bytes": 94
+        },
+        {
+          "symbol": "sla__idx_probe_view__sret",
+          "start": "0x10ff540",
+          "bytes": 421
+        },
+        {
+          "symbol": "sla__store_find_slot_view__sret",
+          "start": "0x10ff6f0",
+          "bytes": 125
+        },
+        {
+          "symbol": "sla__vcmd_get",
+          "start": "0x10eaf30",
+          "bytes": 318
+        },
+        {
+          "symbol": "sla__vcmd_incr_by",
+          "start": "0x10eb070",
+          "bytes": 718
+        },
+        {
+          "symbol": "sla__append_i64",
+          "start": "0x10df9f0",
+          "bytes": 617
+        },
+        {
+          "symbol": "sla__conn_exec_all",
+          "start": "0x10eb650",
+          "bytes": 3495
+        }
+      ]
+    }
+  }
+}
