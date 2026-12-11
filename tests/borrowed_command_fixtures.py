@@ -96,11 +96,11 @@ def basic(binary,work):
 
 def stats(s,f):
     s.sendall(frame((b"INLINESTATS",)));r=reply(f)
-    m=re.fullmatch(rb"inline_hit=\d+ inline_miss=\d+ diag=(\d+(?:,\d+){7})",r or b"")
+    m=re.fullmatch(rb"inline_hit=\d+ inline_miss=\d+ diag=(\d+(?:,\d+){9})",r or b"")
     if not m:raise AssertionError("diagnostic fields absent")
     return list(map(int,m[1].split(b",")))
 
-def counters(binary,work,trial):
+def counters(binary,work,trial,queue_once=False):
     evidence={}
     for name,cmds,aof in (("synchronous",hot(16),False),("queued",queued(),False),("aof",hot(4),True)):
         with server(binary,work,carriers=1,yield_every=0,aof=aof) as (s,f):
@@ -108,15 +108,18 @@ def counters(binary,work,trial):
         v=[y-x for x,y in zip(before,after)]
         # The final INLINESTATS request copies its own one 11-byte argument.
         v[0]-=1;v[1]-=len(b"INLINESTATS")
-        material=[w for w,_ in cmds if not trial or name=="queued" or (name=="aof" and w[0].upper()!=b"GET")]
+        material=[w for w,_ in cmds if not trial or (name=="queued" and (not queue_once or w[0]==b"BGREWRITEAOF")) or (name=="aof" and w[0].upper()!=b"GET")]
         expected_n=sum(map(len,material));expected_bytes=sum(len(a) for w in material for a in w)
         if v[:2]!=[expected_n,expected_bytes]:raise AssertionError((name,"materialized argc/bytes",v,expected_n,expected_bytes))
         want_hits=([16]*4 if name=="synchronous" else [4,0,0,0] if name=="aof" else [0]*4) if trial else [0]*4
-        if v[4:]!=want_hits:raise AssertionError((name,"wrong borrowed command kind",v,want_hits))
+        if v[4:8]!=want_hits:raise AssertionError((name,"wrong borrowed command kind",v,want_hits))
+        ordered_direct=[w for w,_ in cmds if trial and queue_once and name=="queued" and w[0]!=b"BGREWRITEAOF"]
+        expected_direct=[sum(map(len,ordered_direct)),sum(len(x) for w in ordered_direct for x in w)]
+        if v[8:]!=expected_direct:raise AssertionError((name,"direct owned args",v[8:],expected_direct))
         if name=="queued":
             if v[2:4]!=[expected_n,expected_bytes]:raise AssertionError(("queued command did not own every arg",v))
         elif name=="synchronous" and v[2:4]!=[0,0]:raise AssertionError(("unexpected queue in single-client witness",v))
-        evidence[name]={"owned_arg_copies":v[0],"owned_arg_bytes":v[1],"queued_arg_clones":v[2],"queued_clone_bytes":v[3],"view_GET_SET_INCR_DECR":v[4:]}
+        evidence[name]={"owned_arg_copies":v[0],"owned_arg_bytes":v[1],"queued_arg_clones":v[2],"queued_clone_bytes":v[3],"view_GET_SET_INCR_DECR":v[4:8],"direct_owned_arg_count":v[8],"direct_owned_bytes":v[9]}
     return evidence
 
 if __name__=="__main__":

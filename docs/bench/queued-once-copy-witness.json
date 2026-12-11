@@ -1,0 +1,96 @@
+{
+  "control": {
+    "instrumented_elf_sha256": "e542373f8c46abd62b982876c9e0a75326754e72ad94cc87a031f98508b3d8ee",
+    "observed": {
+      "synchronous": {
+        "owned_arg_copies": 144,
+        "owned_arg_bytes": 1104,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_owned_arg_count": 0,
+        "direct_owned_bytes": 0
+      },
+      "queued": {
+        "owned_arg_copies": 10,
+        "owned_arg_bytes": 81,
+        "queued_arg_clones": 10,
+        "queued_clone_bytes": 81,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_owned_arg_count": 0,
+        "direct_owned_bytes": 0
+      },
+      "aof": {
+        "owned_arg_copies": 36,
+        "owned_arg_bytes": 276,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_owned_arg_count": 0,
+        "direct_owned_bytes": 0
+      }
+    }
+  },
+  "candidate": {
+    "instrumented_elf_sha256": "f91a728d36fbec478fbd084113ff3115f486241b8dc9388c99fc4e17b11281d6",
+    "observed": {
+      "synchronous": {
+        "owned_arg_copies": 0,
+        "owned_arg_bytes": 0,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          16,
+          16,
+          16,
+          16
+        ],
+        "direct_owned_arg_count": 0,
+        "direct_owned_bytes": 0
+      },
+      "queued": {
+        "owned_arg_copies": 1,
+        "owned_arg_bytes": 12,
+        "queued_arg_clones": 1,
+        "queued_clone_bytes": 12,
+        "view_GET_SET_INCR_DECR": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "direct_owned_arg_count": 9,
+        "direct_owned_bytes": 69
+      },
+      "aof": {
+        "owned_arg_copies": 28,
+        "owned_arg_bytes": 220,
+        "queued_arg_clones": 0,
+        "queued_clone_bytes": 0,
+        "view_GET_SET_INCR_DECR": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "direct_owned_arg_count": 0,
+        "direct_owned_bytes": 0
+      }
+    }
+  }
+}

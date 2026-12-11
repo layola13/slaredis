@@ -22,11 +22,11 @@ def observe(a,tag,cmd):
     finally:os.sched_setaffinity(0,init)
     v=[yy-xx for xx,yy in zip(before,after)];v[0]-=1;v[1]-=len(b"INLINESTATS")
     if min(v)<0:raise AssertionError(v)
-    observed=sum(v[4:]);cmdargs=len(CMDS[cmd])
+    observed=sum(v[4:8]);cmdargs=len(CMDS[cmd])
     if tag=="old" and observed:raise AssertionError(v)
-    if v[0]<(a.requests-observed)*cmdargs:raise AssertionError(v)
-    if observed>a.requests or any(x for i,x in enumerate(v[4:]) if i!={"GET":0,"SET":1,"INCR":2}[cmd]):raise AssertionError(v)
-    return {"variant":tag,"cmd":cmd,"requests":a.requests,"borrowed":observed,"owned_copy_count":v[0],"owned_bytes":v[1],"queue_arg_clones":v[2],"queue_clone_bytes":v[3],"excess_owned_args_over_workload":v[0]-(a.requests-observed)*cmdargs}
+    if v[0]+v[8]<(a.requests-observed)*cmdargs:raise AssertionError(v)
+    if observed>a.requests or any(x for i,x in enumerate(v[4:8]) if i!={"GET":0,"SET":1,"INCR":2}[cmd]):raise AssertionError(v)
+    return {"variant":tag,"cmd":cmd,"requests":a.requests,"borrowed":observed,"owned_copy_count":v[0],"owned_bytes":v[1],"queue_arg_clones":v[2],"queue_clone_bytes":v[3],"direct_owned_arg_count":v[8],"direct_owned_bytes":v[9],"excess_owned_args_over_workload":v[0]+v[8]-(a.requests-observed)*cmdargs}
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("old","new","out","bench"):p.add_argument("--"+k,type=Path,required=True)

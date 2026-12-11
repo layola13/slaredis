@@ -1,5 +1,7 @@
 # Default goroutine: bounded borrowed-argument experiment
 
+This page records the **first**, synchronous-only stage; use its [pinned checkout](https://github.com/layola13/slaredis/tree/e22d246bb9e509a217f622f4e2d30faa367d0277) to replay the first-stage commands. The current [queue-owned-once follow-up](queued-once.md) has its own commands and counters.
+
 This is an experimental branch, not a release or permission to merge. Parent application commit: `5185d8c923c3a42474d3b64a461487016264328c`. The poll implementation is unchanged. Only complete canonical multibulk GET, bare SET key value, INCR and DECR on an already-authorized connection are eligible. A queued predecessor disqualifies the command. The store mutex must be obtained immediately; on a miss there is no second try-lock. Existing error handling, AUTH, write-ahead journal handling and the queued executor all retain owned argv. With AOF on, GET alone can borrow; application-owned persisted keys/values and reply bytes must still be copied where required. Do **not** extend the view past unlock, hand it to the executor or AOF, or add future view commands without reviewing the non-parking, no-escape and persistent-state contracts.
 
 ## Functional witness

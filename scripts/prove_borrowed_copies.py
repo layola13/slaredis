@@ -16,18 +16,21 @@ from borrowed_command_fixtures import counters
 
 C = """#include <stdint.h>
 #include <stdatomic.h>
-static _Atomic uint64_t c[8];
+static _Atomic uint64_t c[10];
 uint64_t slaredis_probe_note(uint64_t kind, uint64_t n) {
     if(kind < 2) {
         atomic_fetch_add_explicit(&c[2*kind],1,memory_order_relaxed);
         atomic_fetch_add_explicit(&c[2*kind+1],n,memory_order_relaxed);
     } else if(kind==2 && n>=1 && n<=4) {
         atomic_fetch_add_explicit(&c[3+n],1,memory_order_relaxed);
+    } else if(kind==3) {
+        atomic_fetch_add_explicit(&c[8],1,memory_order_relaxed);
+        atomic_fetch_add_explicit(&c[9],n,memory_order_relaxed);
     }
     return 0;
 }
 uint64_t slaredis_probe_read(uint64_t i) {
-    return i<8 ? atomic_load_explicit(&c[i],memory_order_relaxed) : 0;
+    return i<10 ? atomic_load_explicit(&c[i],memory_order_relaxed) : 0;
 }
 """
 
@@ -56,14 +59,17 @@ def source_copy(src,dst,is_trial):
         g=once(g,borrow,"let di2: u64 = slaredis_probe_note(2, cmd);\n    "+borrow)
     g=once(g,'return resp_bulk(Vec::new(), &p4);', """let diag = bytes_push_lit(p4, STR_PTR(" diag="), STR_LEN(" diag="));
     let j: u64 = 0;
-    while j < 8 {
+    while j < 10 {
         if j > 0 { diag.push(44); };
         let n: u64 = slaredis_probe_read(j);
         diag = append_i64(diag, n as i64);
         j = j + 1;
     }
     return resp_bulk(Vec::new(), &diag);""")
-    rp.write_text(ext+r);gp.write_text(ext+g)
+    vp=dst/"src/view.sla";v=vp.read_text()
+    direct="args.push(view_copy(buf, view_off(vp, k), view_len(vp, k)));"
+    v=once(v,direct,"let di3: u64 = slaredis_probe_note(3, view_len(vp, k));\n        "+direct)
+    rp.write_text(ext+r);gp.write_text(ext+g);vp.write_text(ext+v)
 
 def proof(args):
     d=args.out.resolve();d.mkdir(parents=True,exist_ok=False)
@@ -78,7 +84,7 @@ def proof(args):
         run([str(args.llvm.resolve(strict=True)),"sla","build","src/main.sla","--out",str(dst/"diag.sa")],dst,env)
         run([str(args.asm.resolve(strict=True)),"build-asm",str(dst/"diag.sa"),"--asm-driver=hosted","-o",str(dst/"diag")],dst,env)
         assembly=(dst/"diag.s").read_text()
-        for func in ["sla__resp_parse","sla__g_clone_args"]+(["sla__g_try_borrowed_command"] if tag=="candidate" else []):
+        for func in ["sla__resp_parse","sla__g_clone_args","sla__view_materialize"]+(["sla__g_try_borrowed_command"] if tag=="candidate" else []):
             label="\n"+func+":\n"; start=assembly.index(label)+len(label)
             # Local source labels contain _L_; ordinary functions have no such infix.
             nxt=re.search(r"(?m)^sla__(?![^:\n]*_L_)[A-Za-z0-9_]+:$",assembly[start:])
@@ -86,11 +92,12 @@ def proof(args):
             body=assembly[start:start+nxt.start()]
             if "call slaredis_probe_note" not in body:raise RuntimeError("copy witness absent "+func)
         report[tag]={"instrumented_elf_sha256":hashlib.sha256((dst/"diag").read_bytes()).hexdigest(),
-                     "observed":counters(dst/"diag",d,tag=="candidate")}
+                     "observed":counters(dst/"diag",d,tag=="candidate",args.queue_once)}
         print(tag,json.dumps(report[tag]),flush=True)
     (d/"evidence.json").write_text(json.dumps(report,indent=2)+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ("old","trial","out","asm","llvm","modules"):p.add_argument("--"+arg,required=True,type=Path)
+    p.add_argument("--queue-once",action="store_true",help="expect the candidate to materialize eligible queued arguments directly")
     proof(p.parse_args())

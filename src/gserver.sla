@@ -1207,16 +1207,12 @@ fn g_try_inline(job: *ConnJob, args: &Vec<Vec<u8>>) -> bool {
     return false;
 }
 
-// Borrow only a complete canonical command which this connection can execute
-// synchronously. A positive result is its byte count; zero selects the
-// original owned path. -1 is a *real* try-lock miss: materialize and queue
-// without a second lock attempt, preserving the existing ordering discipline.
-// No input view, key or reply segment backed by inbuf is retained. Writes
-// with AOF enabled always use the owned journal/pool/wait path.
+// Canonical ordinary commands may borrow only while executing inline. A
+// positive byte count means an immediate lock hit; a negative count means
+// that one independent, newly allocated argv was transferred to the queue.
+// Zero keeps the established owned path. This helper never parks or yields.
+// AOF writes always keep the original ordered journal/pool/wait discipline.
 fn g_try_borrowed_command(job: *ConnJob) -> i64 {
-    if len((*(*job).req).batch) != 0 {
-        return 0;
-    };
     if (*job).auth_cfg.required && (*job).authed != true {
         return 0;
     };
@@ -1229,7 +1225,7 @@ fn g_try_borrowed_command(job: *ConnJob) -> i64 {
         return 0;
     };
     let cmd: u64 = view_classify(&(*job).inbuf, &vp);
-    if cmd == VCMD_NONE {
+    if cmd != VCMD_GET && cmd != VCMD_SET && cmd != VCMD_INCR && cmd != VCMD_DECR {
         return 0;
     };
     // SET classifies only with exactly three arguments. All other current
@@ -1242,9 +1238,17 @@ fn g_try_borrowed_command(job: *ConnJob) -> i64 {
         return 0;
     };
     let consumed: i64 = vp.consumed as i64;
+    // view_materialize owns every element. A returned standalone Vec is
+    // moved directly into the batch: neither the input nor a ParseResult
+    // field is its owner. Never enqueue vp, an offset, or borrowed bytes.
+    if len((*(*job).req).batch) != 0 {
+        (*(*job).req).batch.push(view_materialize(&(*job).inbuf, &vp));
+        return 0 - consumed;
+    };
     let now_ms: i64 = sa_time_unix_ms();
     if g_try_lock_store(ctx) != true {
-        return -1;
+        (*(*job).req).batch.push(view_materialize(&(*job).inbuf, &vp));
+        return 0 - consumed;
     };
     let seg = view_exec(&(*ctx).store, cmd, &(*job).inbuf, &vp, now_ms, Vec::new());
     g_unlock_store(ctx);
@@ -1546,9 +1550,14 @@ fn g_conn_step(job: *ConnJob) -> bool {
         while (*job).inoff < len((*job).inbuf) {
             let borrowed: i64 = g_try_borrowed_command(job);
             let ran: bool = false;
-            if borrowed > 0 {
-                (*job).inoff = (*job).inoff + (borrowed as u64);
-                (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
+            if borrowed != 0 {
+                if borrowed > 0 {
+                    (*job).inoff = (*job).inoff + (borrowed as u64);
+                    (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
+                } else {
+                    (*job).inoff = (*job).inoff + ((0 - borrowed) as u64);
+                    (*(*job).ctx).inline_miss = (*(*job).ctx).inline_miss + 1;
+                };
                 ran = true;
             } else {
                 let pr = resp_parse(&(*job).inbuf, (*job).inoff);
@@ -1586,10 +1595,7 @@ fn g_conn_step(job: *ConnJob) -> bool {
                                 g_flush_batch(job);
                                 g_seg_push(job, g_inlinestats_reply((*job).ctx));
                             } else {
-                                let inl_ok: bool = false;
-                                if borrowed == 0 {
-                                    inl_ok = g_try_inline(job, &pr.args);
-                                };
+                                let inl_ok = g_try_inline(job, &pr.args);
                                 if inl_ok {
                                     (*(*job).ctx).inline_hit = (*(*job).ctx).inline_hit + 1;
                                 };
