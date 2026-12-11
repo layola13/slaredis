@@ -1,0 +1,25 @@
+{
+  "sha256": {
+    "asm": "0a2825a5af3934143587236c15398328dccae4deebb083da65dcfe5b5840f43b",
+    "llvm": "55e0804bc46103124e72b8ff56c193cbe9b04da976598f6e7f61acb7c2cad79f",
+    "client": "d18afe03c6aee0b3197dbd054517841b43d8c86ce29f84ea2a1bc3155c049d64"
+  },
+  "kernel": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "clk_tck": 100,
+  "cpu": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "server_cpu": 1,
+  "client_cpu": 2,
+  "requests": 1600000,
+  "rate": 300000,
+  "rounds": 4
+}
